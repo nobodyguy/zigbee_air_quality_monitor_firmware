@@ -12,6 +12,12 @@ Left button long press (>1sec) - Factory reset.
 Right button press - Toggles RGB LED air quality indication.\
 Right button long press (>1sec) - Triggers forced CO2 recalibration of SCD40 sensor.
 
+RGB LED colors (indication is off after boot, toggle it with the right button):\
+Green - CO2 below 1000 ppm.\
+Orange - CO2 between 1000 and 1600 ppm.\
+Red - CO2 above 1600 ppm.\
+Purple - Sensor fault, 3 consecutive CO2 readings failed. Clears with the next valid reading.
+
 There are multiple USB UART commands available:
 ```bash
 scd4x self_test # sensor self test

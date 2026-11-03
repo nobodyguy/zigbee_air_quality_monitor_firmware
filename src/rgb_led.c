@@ -25,6 +25,7 @@ enum rgb_led_color {
 	COLOR_GREEN,
 	COLOR_ORANGE,
 	COLOR_OFF,
+	COLOR_FAULT,
 	COLOR_NONE, /* no measurement received yet */
 };
 
@@ -33,6 +34,7 @@ static const struct led_rgb colors[] = {
 	[COLOR_GREEN] = RGB(0x00, 0x20, 0x00),
 	[COLOR_ORANGE] = RGB(0x20, 0x10, 0x00),
 	[COLOR_OFF] = RGB(0x00, 0x00, 0x00),
+	[COLOR_FAULT] = RGB(0x14, 0x00, 0x20), /* purple: sensor fault */
 };
 
 static const struct device *const strip = DEVICE_DT_GET(STRIP_NODE);
@@ -117,4 +119,9 @@ void rgb_led_green(void)
 void rgb_led_orange(void)
 {
 	set_measured_color(COLOR_ORANGE);
+}
+
+void rgb_led_fault(void)
+{
+	set_measured_color(COLOR_FAULT);
 }

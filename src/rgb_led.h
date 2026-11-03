@@ -13,5 +13,7 @@ void rgb_led_toggle_state(void);
 void rgb_led_green(void);
 void rgb_led_orange(void);
 void rgb_led_red(void);
+/* Sensor fault indication, replaced by the next valid measurement. */
+void rgb_led_fault(void);
 
 #endif /* RGB_LED_H */

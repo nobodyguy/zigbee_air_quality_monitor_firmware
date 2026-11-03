@@ -12,6 +12,7 @@ manifest:
           - zephyr
           - nrfxlib
           - soc-hwmv1
+          - mcuboot    # bootloader with USB DFU support
     - name: sensirion_drivers
       path: modules/sensirion_drivers
       url: https://github.com/nobodyguy/sensirion_zephyr_drivers.git

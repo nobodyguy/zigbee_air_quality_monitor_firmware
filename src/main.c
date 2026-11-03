@@ -9,6 +9,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/dfu/mcuboot.h>
 #include <ram_pwrdn.h>
 #include <zb_nrf_platform.h>
 #include <zboss_api.h>
@@ -128,6 +129,30 @@ ZB_HA_DECLARE_AIR_QUALITY_MONITOR_EP(air_quality_monitor_ep, AIR_QUALITY_MONITOR
 
 /* Device context */
 ZBOSS_DECLARE_DEVICE_CTX_1_EP(air_quality_monitor_ctx, air_quality_monitor_ep);
+
+/**@brief Mark the running firmware image as good.
+ *
+ * After a DFU, MCUboot boots the new image in test mode. Unless the image
+ * confirms itself, MCUboot reverts to the previous image on the next reset.
+ * Called once the Zigbee stack has started, which proves the new image
+ * initializes correctly.
+ */
+static void confirm_running_image(void)
+{
+#if defined(CONFIG_BOOTLOADER_MCUBOOT)
+	if (boot_is_img_confirmed()) {
+		return;
+	}
+
+	int err = boot_write_img_confirmed();
+
+	if (err) {
+		LOG_ERR("Failed to confirm firmware image (err: %d)", err);
+	} else {
+		LOG_INF("New firmware image confirmed");
+	}
+#endif
+}
 
 static void mandatory_clusters_attr_init(void)
 {
@@ -451,7 +476,10 @@ void zboss_signal_handler(zb_bufid_t bufid)
 	/* Detect ZBOSS startup */
 	switch (signal) {
 	case ZB_ZDO_SIGNAL_SKIP_STARTUP:
-		/* ZBOSS framework has started - schedule first air quality check */
+		/* ZBOSS framework has started - the firmware image is healthy */
+		confirm_running_image();
+
+		/* Schedule first air quality check */
 		err = ZB_SCHEDULE_APP_ALARM(
 			check_air_quality, 0,
 			ZB_MILLISECONDS_TO_BEACON_INTERVAL(AIR_QUALITY_CHECK_INITIAL_DELAY_MSEC));

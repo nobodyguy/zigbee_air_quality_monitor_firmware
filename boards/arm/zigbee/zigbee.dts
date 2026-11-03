@@ -66,6 +66,11 @@
 		user-btn = &button1;
 		pair-led = &led0;
 		status-led = &led1;
+		/* MCUboot: hold pairing button at power-on for USB DFU mode,
+		 * pairing LED is lit while in that mode.
+		 */
+		mcuboot-button0 = &button0;
+		mcuboot-led0 = &led0;
 	};
 
 };

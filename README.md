@@ -37,10 +37,50 @@ cd ./project
 ## Building
 `west build -b zigbee`
 
+The build produces:
+- `build/zephyr/merged.hex` - MCUboot bootloader + signed application, for flashing over SWD
+- `build/zephyr/app_update.bin` - signed application, for firmware updates over USB
+
+> The MCUboot module was added to `west.yml`; run `west update` after pulling this change.
+
 ## Flashing
-`west flash --runner blackmagicprobe`
+The first flash (which installs the MCUboot bootloader) has to be done over SWD:\
+`west flash --runner blackmagicprobe --elf-file build/zephyr/merged.hex`
+
+Zigbee network data is kept, so a paired device stays paired.
+
+## Firmware update over USB
+Updates use the standard USB DFU protocol with [dfu-util](https://dfu-util.sourceforge.net/)
+(`apt install dfu-util`, `brew install dfu-util`, or the Windows release).
+
+With the device running and connected over USB:
+```bash
+dfu-util -a 1 -D build/zephyr/app_update.bin
+```
+dfu-util switches the device into DFU mode and downloads the image. The device then
+reboots and the bootloader installs the new firmware, which takes a few seconds.
+The previous firmware is kept as a backup: if the new firmware fails to start the
+Zigbee stack, the bootloader restores the previous one on the next reset.
+
+**Recovery mode:** if the running firmware can't be updated (e.g. a broken USB),
+unplug the device, hold the left (pairing) button and plug it back in. The pairing LED
+lights up and the bootloader waits for the same `dfu-util` command as above.
+
+Notes:
+- The `Invalid DFU suffix signature` warning printed by dfu-util is harmless.
+- In DFU mode the device enumerates as `2fe3:53a1`. If more than one DFU device is
+  connected, add `-d ,2fe3:53a1` to the command.
+- On Linux, non-root access may need a udev rule, e.g. in `/etc/udev/rules.d/99-air-quality-monitor.rules`:
+  `SUBSYSTEM=="usb", ATTR{idVendor}=="2fe3", MODE="0666"`
+- Images are signed with MCUboot's default development key
+  (`bootloader/mcuboot/root-ec-p256.pem`). To use your own, set
+  `CONFIG_BOOT_SIGNATURE_KEY_FILE` in `configuration/zigbee/child_image/mcuboot.conf`.
+  Devices must then be re-flashed over SWD once.
 
 ## Debugging
+Flash `merged.hex` from the same build first (see Flashing). The bootloader checks the
+application signature, and the plain `zephyr.elf` doesn't contain it.
+
 GDB:\
 `west debug --runner blackmagicprobe`
 

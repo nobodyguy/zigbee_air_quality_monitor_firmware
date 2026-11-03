@@ -44,37 +44,55 @@ static K_MUTEX_DEFINE(rgb_led_lock);
  * is switched off so it can be restored immediately when switched back on.
  */
 static enum rgb_led_color measured_color = COLOR_NONE;
+/* Color last written successfully to the strip, COLOR_NONE if unknown. */
+static enum rgb_led_color shown_color = COLOR_NONE;
 static bool active;
+static bool ready;
 
-void rgb_led_init(void)
+/* Bring the strip in line with the requested state. Must be called with
+ * rgb_led_lock held. A failed write leaves shown_color unknown, so the
+ * next call retries it.
+ */
+static void sync_strip(void)
 {
-	if (device_is_ready(strip)) {
-		LOG_DBG("Found LED strip device %s", strip->name);
-	} else {
-		LOG_ERR("LED strip device %s is not ready", strip->name);
+	enum rgb_led_color target = active ? measured_color : COLOR_OFF;
+
+	if (!ready || target == COLOR_NONE || target == shown_color) {
+		return;
 	}
-}
 
-/* Must be called with rgb_led_lock held. */
-static void write_color(enum rgb_led_color color)
-{
-	struct led_rgb pixel = colors[color];
+	struct led_rgb pixel = colors[target];
 	int rc = led_strip_update_rgb(strip, &pixel, STRIP_NUM_PIXELS);
 
 	if (rc) {
 		LOG_ERR("couldn't update strip: %d", rc);
+		shown_color = COLOR_NONE;
+	} else {
+		shown_color = target;
 	}
+}
+
+void rgb_led_init(void)
+{
+	k_mutex_lock(&rgb_led_lock, K_FOREVER);
+	ready = device_is_ready(strip);
+	if (ready) {
+		LOG_DBG("Found LED strip device %s", strip->name);
+		/* The WS2812 keeps its last color across a soft reset, so
+		 * always write the current state explicitly at boot.
+		 */
+		sync_strip();
+	} else {
+		LOG_ERR("LED strip device %s is not ready", strip->name);
+	}
+	k_mutex_unlock(&rgb_led_lock);
 }
 
 static void set_measured_color(enum rgb_led_color color)
 {
 	k_mutex_lock(&rgb_led_lock, K_FOREVER);
-	if (color != measured_color) {
-		measured_color = color;
-		if (active) {
-			write_color(color);
-		}
-	}
+	measured_color = color;
+	sync_strip();
 	k_mutex_unlock(&rgb_led_lock);
 }
 
@@ -82,11 +100,7 @@ void rgb_led_toggle_state(void)
 {
 	k_mutex_lock(&rgb_led_lock, K_FOREVER);
 	active = !active;
-	if (!active) {
-		write_color(COLOR_OFF);
-	} else if (measured_color != COLOR_NONE) {
-		write_color(measured_color);
-	}
+	sync_strip();
 	k_mutex_unlock(&rgb_led_lock);
 }
 

@@ -20,17 +20,31 @@ LOG_MODULE_REGISTER(rgb_led, CONFIG_ZIGBEE_AIR_QUALITY_MONITOR_LOG_LEVEL);
 
 #define RGB(_r, _g, _b) { .r = (_r), .g = (_g), .b = (_b) }
 
-static const struct led_rgb colors[] = {
-	RGB(0x20, 0x00, 0x00), /* red */
-	RGB(0x00, 0x20, 0x00), /* green */
-	RGB(0x20, 0x10, 0x00), /* orange */
-	RGB(0x00, 0x00, 0x00), /* black=off */
+enum rgb_led_color {
+	COLOR_RED,
+	COLOR_GREEN,
+	COLOR_ORANGE,
+	COLOR_OFF,
+	COLOR_NONE, /* no measurement received yet */
 };
 
-struct led_rgb pixel;
-size_t current_color = SIZE_MAX;
+static const struct led_rgb colors[] = {
+	[COLOR_RED] = RGB(0x20, 0x00, 0x00),
+	[COLOR_GREEN] = RGB(0x00, 0x20, 0x00),
+	[COLOR_ORANGE] = RGB(0x20, 0x10, 0x00),
+	[COLOR_OFF] = RGB(0x00, 0x00, 0x00),
+};
+
 static const struct device *const strip = DEVICE_DT_GET(STRIP_NODE);
-bool active = false;
+
+/* Called from both the button handler and the ZBOSS thread. */
+static K_MUTEX_DEFINE(rgb_led_lock);
+
+/* Last color requested by an air quality measurement. Kept while the LED
+ * is switched off so it can be restored immediately when switched back on.
+ */
+static enum rgb_led_color measured_color = COLOR_NONE;
+static bool active;
 
 void rgb_led_init(void)
 {
@@ -38,58 +52,55 @@ void rgb_led_init(void)
 		LOG_DBG("Found LED strip device %s", strip->name);
 	} else {
 		LOG_ERR("LED strip device %s is not ready", strip->name);
-		return;
 	}
 }
 
-void rgb_led_update_color(size_t color)
+/* Must be called with rgb_led_lock held. */
+static void write_color(enum rgb_led_color color)
 {
-	if (!active) {
-		return;
-	}
-	current_color = color;
-	memset(&pixel, 0x00, sizeof(pixel));
-	memcpy(&pixel, &colors[current_color], sizeof(struct led_rgb));
+	struct led_rgb pixel = colors[color];
 	int rc = led_strip_update_rgb(strip, &pixel, STRIP_NUM_PIXELS);
+
 	if (rc) {
 		LOG_ERR("couldn't update strip: %d", rc);
 	}
 }
 
+static void set_measured_color(enum rgb_led_color color)
+{
+	k_mutex_lock(&rgb_led_lock, K_FOREVER);
+	if (color != measured_color) {
+		measured_color = color;
+		if (active) {
+			write_color(color);
+		}
+	}
+	k_mutex_unlock(&rgb_led_lock);
+}
+
 void rgb_led_toggle_state(void)
 {
-	if (active) {
-		active = !active;
-		current_color = 3;
-		rgb_led_update_color(current_color);
-	} else {
-		active = !active;
-		/* If no color has been measured yet, default to off until
-		 * the next measurement cycle sets the correct color.
-		 * Otherwise restore the last known color immediately.
-		 */
-		size_t color_to_show = (current_color != SIZE_MAX) ? current_color : 3;
-		rgb_led_update_color(color_to_show);
+	k_mutex_lock(&rgb_led_lock, K_FOREVER);
+	active = !active;
+	if (!active) {
+		write_color(COLOR_OFF);
+	} else if (measured_color != COLOR_NONE) {
+		write_color(measured_color);
 	}
+	k_mutex_unlock(&rgb_led_lock);
 }
 
 void rgb_led_red(void)
 {
-	if (current_color != 0) {
-		rgb_led_update_color(0);
-	}
+	set_measured_color(COLOR_RED);
 }
 
 void rgb_led_green(void)
 {
-	if (current_color != 1) {
-		rgb_led_update_color(1);
-	}
+	set_measured_color(COLOR_GREEN);
 }
 
 void rgb_led_orange(void)
 {
-	if (current_color != 2) {
-		rgb_led_update_color(2);
-	}
+	set_measured_color(COLOR_ORANGE);
 }

@@ -480,25 +480,19 @@ static void button_changed(uint32_t button_state, uint32_t has_changed)
 		} else {
 			/* Button changed its state to released */
 			if (k_timer_status_get(&long_press_timer) > 0) {
-				/* Timer expired before button was released, indicates long press */
+				/* Timer expired before button was released, indicates long press.
+				 * Calibrating blocks this thread for ~1 s. Periodic reads skip
+				 * themselves while it holds the sensor and until the first
+				 * sample after the restart, so the measurement alarm stays.
+				 */
 				dk_set_led_on(STATUS_LED);
-				zb_ret_t zb_err = ZB_SCHEDULE_APP_ALARM_CANCEL(check_air_quality,
-									       ZB_ALARM_ANY_PARAM);
-				if (zb_err) {
-					LOG_ERR("Failed to cancel scheduled app alarm: %d", zb_err);
-				}
-
 				LOG_INF("Calibrating CO2 sensor");
-				air_quality_monitor_calibrate();
-				dk_set_led_off(STATUS_LED);
+				int err = air_quality_monitor_calibrate();
 
-				zb_err = ZB_SCHEDULE_APP_ALARM(
-					check_air_quality, 0,
-					ZB_MILLISECONDS_TO_BEACON_INTERVAL(
-						AIR_QUALITY_CHECK_PERIOD_MSEC));
-				if (zb_err) {
-					LOG_ERR("Failed to schedule app alarm: %d", zb_err);
+				if (err) {
+					LOG_ERR("CO2 sensor calibration failed: %d", err);
 				}
+				dk_set_led_off(STATUS_LED);
 			} else {
 				/* Short button press */
 				k_timer_stop(&long_press_timer);

@@ -34,22 +34,25 @@ itself. After such a reboot, the boot log shows `Previous reset caused by watchd
 
 ## Init west workspace (automatic)
 Use nRF Connect for VS Code extension.
-And only apply the patches manually:
-```bash
-./apply_patches.sh
-```
 
 ## Init west workspace (manual)
 ```bash
 cd /workdir
 ZEPHYR_BASE="" west init -l /workdir/project/
 west update
-cd ./project
-./apply_patches.sh
 ```
 
 ## Building
-`west build -b zigbee`
+```bash
+./build.sh         # incremental build
+./build.sh clean   # pristine build, from scratch
+```
+It works inside the devcontainer, and on the host it runs itself in the running
+devcontainer. Arguments after `--` go to `west build`, e.g. `./build.sh -- -DCONFIG_X=y`.
+
+`build.sh` applies the SDK patches in `patches/` first (`apply_patches.sh`, which can
+also be run on its own). Applied patches are skipped, and when a patch in this repo
+has changed, the older applied version is replaced by the current one.
 
 The build produces:
 - `build/zephyr/merged.hex` - MCUboot bootloader + signed application, for flashing over SWD

@@ -54,7 +54,8 @@ flash_swd() {
 
     local script
     script=$(mktemp)
-    trap 'rm -f "$script"' EXIT
+    # Expand the name now: the local variable is gone when the EXIT trap runs
+    trap "rm -f '$script'" EXIT
     cat >"$script" <<EOF
 connect
 r

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/kernel.h>
 #include <sensor/scd4x/scd4x.h>
 
 #include "fake_scd4x.h"
@@ -79,6 +80,13 @@ static int record(enum fake_scd4x_call call)
 {
 	if (fake_scd4x.calls_count < FAKE_SCD4X_MAX_CALLS) {
 		fake_scd4x.calls[fake_scd4x.calls_count++] = call;
+	}
+
+	if (fake_scd4x.entered) {
+		k_sem_give(fake_scd4x.entered);
+	}
+	if (fake_scd4x.release) {
+		k_sem_take(fake_scd4x.release, K_FOREVER);
 	}
 
 	return fake_scd4x.rc[call];

@@ -191,6 +191,58 @@ ZTEST(air_quality_monitor, test_attribute_write_error_propagated)
 	zassert_equal(air_quality_monitor_update_co2(&co2), ZB_ZCL_STATUS_INVALID_VALUE);
 }
 
+K_THREAD_STACK_DEFINE(maintenance_stack, 2048);
+static struct k_thread maintenance_thread;
+
+static void calibrate_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	air_quality_monitor_calibrate();
+}
+
+/* Start a calibration in another thread and hold it inside its first SCD4x
+ * command, with the sensor lock taken. Returns the semaphore that lets it
+ * continue.
+ */
+static void start_held_calibration(struct k_sem *entered, struct k_sem *release)
+{
+	k_sem_init(entered, 0, 1);
+	k_sem_init(release, 0, 1);
+	fake_scd4x.entered = entered;
+	fake_scd4x.release = release;
+
+	k_thread_create(&maintenance_thread, maintenance_stack,
+			K_THREAD_STACK_SIZEOF(maintenance_stack), calibrate_entry, NULL, NULL,
+			NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(entered, K_SECONDS(1)), "calibration didn't start");
+}
+
+static void finish_held_calibration(struct k_sem *release)
+{
+	fake_scd4x.entered = NULL;
+	fake_scd4x.release = NULL;
+	k_sem_give(release);
+	zassert_ok(k_thread_join(&maintenance_thread, K_SECONDS(1)), "calibration didn't end");
+}
+
+ZTEST(air_quality_monitor, test_check_skipped_while_maintenance_runs)
+{
+	struct k_sem entered, release;
+
+	start_held_calibration(&entered, &release);
+
+	/* The periodic read runs on the ZBOSS thread: it must not wait for
+	 * the sensor or touch the bus, just report that it is busy.
+	 */
+	zassert_equal(air_quality_monitor_check_air_quality(), -EBUSY);
+
+	finish_held_calibration(&release);
+	zassert_equal(air_quality_monitor_check_air_quality(), 0);
+}
+
 ZTEST(air_quality_monitor, test_calibrate_restarts_measurement)
 {
 	static const enum fake_scd4x_call expected[] = {

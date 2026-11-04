@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
  */
 
+#include <errno.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/sensor.h>
@@ -20,6 +22,14 @@ LOG_MODULE_DECLARE(app, CONFIG_ZIGBEE_AIR_QUALITY_MONITOR_LOG_LEVEL);
 
 static const struct device *scd = DEVICE_DT_GET_ANY(sensirion_scd4x);
 
+/* Serializes SCD4x access between the ZBOSS thread (periodic reads), the
+ * system workqueue (calibration button) and the shell (maintenance
+ * commands). The driver has no locking, and each of its commands is a
+ * sequence of I2C transfers with sleeps in between, so commands from two
+ * threads would interleave on the bus.
+ */
+static K_MUTEX_DEFINE(scd_lock);
+
 void air_quality_monitor_init(void)
 {
 	if (scd == NULL || device_is_ready(scd) == false) {
@@ -29,7 +39,16 @@ void air_quality_monitor_init(void)
 
 int air_quality_monitor_check_air_quality(void)
 {
+	/* Called from the ZBOSS thread, which must not wait for a
+	 * maintenance command (the self test takes ~10 s). Skip instead.
+	 */
+	if (k_mutex_lock(&scd_lock, K_NO_WAIT)) {
+		return -EBUSY;
+	}
+
 	int err = sensor_sample_fetch(scd);
+
+	k_mutex_unlock(&scd_lock);
 
 	if (err) {
 		LOG_ERR("Failed to fetch sample from SCD4X device");
@@ -143,13 +162,15 @@ int air_quality_monitor_update_co2(double* co2)
 
 int air_quality_monitor_calibrate(void)
 {
+	k_mutex_lock(&scd_lock, K_FOREVER);
 	sensirion_scd4x_stop_periodic_measurement(scd);
 	sensirion_scd4x_calibrate(scd);
 	sensirion_scd4x_start_periodic_measurement(scd);
+	k_mutex_unlock(&scd_lock);
 	return 0;
 }
 
-int air_quality_monitor_factory_reset(void)
+static int factory_reset_locked(void)
 {
 	int err;
 
@@ -170,7 +191,16 @@ int air_quality_monitor_factory_reset(void)
 	return err;
 }
 
-int air_quality_monitor_self_test(void)
+int air_quality_monitor_factory_reset(void)
+{
+	k_mutex_lock(&scd_lock, K_FOREVER);
+	int err = factory_reset_locked();
+	k_mutex_unlock(&scd_lock);
+
+	return err;
+}
+
+static int self_test_locked(void)
 {
 	int err;
 
@@ -189,5 +219,14 @@ int air_quality_monitor_self_test(void)
 	}
 
 	sensirion_scd4x_start_periodic_measurement(scd);
+	return err;
+}
+
+int air_quality_monitor_self_test(void)
+{
+	k_mutex_lock(&scd_lock, K_FOREVER);
+	int err = self_test_locked();
+	k_mutex_unlock(&scd_lock);
+
 	return err;
 }

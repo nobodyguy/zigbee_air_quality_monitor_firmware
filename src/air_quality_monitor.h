@@ -201,9 +201,14 @@ void air_quality_monitor_init(void);
  * @brief Updates internal measurements performed by sensor.
  *
  * @note It has to be called each time a fresh measurements are required.
- *	 It does not change any ZCL attributes.
+ *	 It does not change any ZCL attributes. It never waits for the
+ *	 sensor, so it is safe to call from the ZBOSS thread.
  *
- * @return 0 if success, error code if failure.
+ * @retval 0       Success.
+ * @retval -EBUSY  A maintenance command (calibration, factory reset, self
+ *                 test) is using the sensor. Not a sensor fault, try again
+ *                 later.
+ * @return Other negative error code if the sensor read failed.
  */
 int air_quality_monitor_check_air_quality(void);
 
@@ -228,8 +233,12 @@ int air_quality_monitor_update_humidity(void);
  */
 int air_quality_monitor_update_co2(double* co2);
 
+/* The maintenance commands below wait until the sensor is free and block
+ * for up to ~10 s, so they must not be called from the ZBOSS thread.
+ */
+
 /**
- * @brief Triggers forced CO2 recalibration of the SCD4X sensor 
+ * @brief Triggers forced CO2 recalibration of the SCD4X sensor
  *
  * @return 0 if success, error code if failure.
  */

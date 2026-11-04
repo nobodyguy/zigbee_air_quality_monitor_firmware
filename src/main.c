@@ -21,12 +21,6 @@
 #include <zigbee/zigbee_error_handler.h>
 #include <dk_buttons_and_leds.h>
 
-/* Set while a shell command is accessing the sensor directly.
- * check_air_quality skips I2C when this is non-zero to prevent
- * concurrent bus access from the ZBOSS and shell threads.
- */
-static atomic_t sensor_busy = ATOMIC_INIT(0);
-
 #ifdef CONFIG_USB_DEVICE_STACK
 #include <zephyr/usb/usb_device.h>
 #endif /* CONFIG_USB_DEVICE_STACK */
@@ -375,17 +369,17 @@ static void check_air_quality(zb_bufid_t bufid)
 {
 	ZVUNUSED(bufid);
 
-	if (atomic_get(&sensor_busy)) {
-		/* A shell command is using the sensor — skip this cycle */
-		LOG_DBG("Sensor busy, skipping air quality check");
-		goto reschedule;
-	}
-
 	int err = air_quality_monitor_check_air_quality();
 	bool co2_read_ok = false;
 	double co2 = 0.0;
 
-	if (err) {
+	if (err == -EBUSY) {
+		/* A maintenance command is using the sensor. Skip this cycle,
+		 * it's neither a reading nor a sensor fault.
+		 */
+		LOG_DBG("Sensor busy, skipping air quality check");
+		goto reschedule;
+	} else if (err) {
 		LOG_ERR("Failed to check air quality: %d", err);
 	} else {
 		err = air_quality_monitor_update_temperature();
@@ -520,8 +514,6 @@ static int cmd_scd4x_self_test(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
-	atomic_set(&sensor_busy, 1);
-
 	shell_print(sh, "Starting SCD4X self test (~10 seconds)...");
 
 	int err = air_quality_monitor_self_test();
@@ -532,8 +524,6 @@ static int cmd_scd4x_self_test(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "SCD4X self test PASSED");
 	}
 
-	atomic_set(&sensor_busy, 0);
-
 	return err;
 }
 
@@ -541,8 +531,6 @@ static int cmd_scd4x_factory_reset(const struct shell *sh, size_t argc, char **a
 {
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-
-	atomic_set(&sensor_busy, 1);
 
 	shell_print(sh, "Performing SCD4X factory reset...");
 
@@ -553,8 +541,6 @@ static int cmd_scd4x_factory_reset(const struct shell *sh, size_t argc, char **a
 	} else {
 		shell_print(sh, "SCD4X factory reset complete");
 	}
-
-	atomic_set(&sensor_busy, 0);
 
 	return err;
 }

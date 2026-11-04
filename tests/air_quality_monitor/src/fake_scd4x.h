@@ -43,6 +43,12 @@ struct fake_scd4x_state {
 	/* sensirion_scd4x_* calls in order */
 	enum fake_scd4x_call calls[FAKE_SCD4X_MAX_CALLS];
 	size_t calls_count;
+
+	/* If set, every sensirion_scd4x_* call gives `entered` and then waits
+	 * for `release`, so a test can hold a maintenance command in progress.
+	 */
+	struct k_sem *entered;
+	struct k_sem *release;
 };
 
 extern struct fake_scd4x_state fake_scd4x;

@@ -158,7 +158,7 @@ enum zb_zcl_concentration_measurement_attr_e
 {                                                       \
   ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_TOLERANCE_ID,    \
   ZB_ZCL_ATTR_TYPE_SINGLE,                                 \
-  ZB_ZCL_ATTR_ACCESS_READ_ONLY | ZB_ZCL_ATTR_ACCESS_REPORTING,                         \
+  ZB_ZCL_ATTR_ACCESS_READ_ONLY,                         \
   (void*) data_ptr                                 \
 }
 

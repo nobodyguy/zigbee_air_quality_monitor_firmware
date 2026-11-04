@@ -60,7 +60,11 @@
 /* Identify */
 #define ZB_HA_AIR_QUALITY_MONITOR_OUT_CLUSTER_NUM 1
 
-/* Temperature, humidity, co2, ???linkquality??? */
+/* Reporting slots: temperature, humidity and CO2 MeasuredValue, plus one
+ * spare. Devices paired with older firmware, where humidity Tolerance was
+ * reportable, restore that configuration from NVRAM into a slot. With only
+ * three slots it could take the place of a MeasuredValue.
+ */
 #define ZB_HA_AIR_QUALITY_MONITOR_REPORT_ATTR_COUNT 4
 
 #define ZB_HA_DECLARE_AIR_QUALITY_MONITOR_CLUSTER_LIST(                              \

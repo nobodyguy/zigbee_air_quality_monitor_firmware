@@ -45,7 +45,7 @@
 
 #include "zb_zcl_concentration_measurement.h"
 
-zb_ret_t check_value_concentration_measurement_server(zb_uint16_t attr_id, zb_uint8_t endpoint, zb_uint8_t *value);
+static zb_ret_t check_value_concentration_measurement_server(zb_uint16_t attr_id, zb_uint8_t endpoint, zb_uint8_t *value);
 
 void zb_zcl_concentration_init_server()
 {
@@ -65,63 +65,70 @@ void zb_zcl_concentration_init_client()
                               (zb_zcl_cluster_handler_t)NULL);
 }
 
-zb_ret_t check_value_concentration_measurement_server(zb_uint16_t attr_id, zb_uint8_t endpoint, zb_uint8_t *value)
+/* Read a single precision value. ZBOSS may hand over a pointer into a packet
+ * buffer, which has no alignment guarantee, so never dereference it as float.
+ */
+static float concentration_get_single(const zb_uint8_t *data)
+{
+  float v;
+
+  ZB_MEMCPY(&v, data, sizeof(v));
+  return v;
+}
+
+/* Current value of a cluster attribute, NaN (undefined) if it doesn't exist */
+static float concentration_get_attr(zb_uint8_t endpoint, zb_uint16_t attr_id)
+{
+  zb_zcl_attr_t *attr_desc = zb_zcl_get_attr_desc_a(
+      endpoint,
+      ZB_ZCL_CLUSTER_ID_CONCENTRATION_MEASUREMENT,
+      ZB_ZCL_CLUSTER_SERVER_ROLE,
+      attr_id);
+
+  if (attr_desc == NULL || attr_desc->data_p == NULL)
+  {
+    return ZB_ZCL_CONCENTRATION_MEASUREMENT_NAN;
+  }
+
+  return concentration_get_single((const zb_uint8_t *)attr_desc->data_p);
+}
+
+static zb_ret_t check_value_concentration_measurement_server(zb_uint16_t attr_id, zb_uint8_t endpoint, zb_uint8_t *value)
 {
   zb_ret_t ret = RET_OK;
+  float v = concentration_get_single(value);
 
   TRACE_MSG(TRACE_ZCL1, "> check_value_concentration_measurement", (FMT__0));
 
   switch( attr_id )
   {
     case ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_ID:
-      if( ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_UNKNOWN == ZB_ZCL_ATTR_GET32(value) )
+      /* NaN means the value is unknown, always accepted. Otherwise the
+       * value must lie within MinMeasuredValue..MaxMeasuredValue, where an
+       * undefined (NaN) limit doesn't constrain it.
+       */
+      if (!__builtin_isnan(v))
       {
-        ret = RET_OK;
-      }
-      else
-      {
-        zb_zcl_attr_t *attr_desc = zb_zcl_get_attr_desc_a(
-            endpoint,
-            ZB_ZCL_CLUSTER_ID_CONCENTRATION_MEASUREMENT,
-            ZB_ZCL_CLUSTER_SERVER_ROLE,
-            ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_ID);
+        float min = concentration_get_attr(endpoint, ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_ID);
+        float max = concentration_get_attr(endpoint, ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_ID);
 
-        ZB_ASSERT(attr_desc);
-
-        ret = (ZB_ZCL_GET_ATTRIBUTE_VAL_32(attr_desc) ==
-                ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_UNDEFINED
-            || ZB_ZCL_GET_ATTRIBUTE_VAL_32(attr_desc) <= ZB_ZCL_ATTR_GET32(value))
+        ret = ((__builtin_isnan(min) || min <= v) &&
+               (__builtin_isnan(max) || v <= max))
           ? RET_OK : RET_ERROR;
-
-        if(ret)
-        {
-          attr_desc = zb_zcl_get_attr_desc_a(
-              endpoint,
-              ZB_ZCL_CLUSTER_ID_CONCENTRATION_MEASUREMENT,
-              ZB_ZCL_CLUSTER_SERVER_ROLE,
-              ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_ID);
-
-          ZB_ASSERT(attr_desc);
-
-          ret = ZB_ZCL_GET_ATTRIBUTE_VAL_32(attr_desc) == ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_UNDEFINED ||
-                ZB_ZCL_ATTR_GET32(value) <= ZB_ZCL_GET_ATTRIBUTE_VAL_32(attr_desc)
-            ? RET_OK : RET_ERROR;
-        }
       }
       break;
 
     case ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_ID:
-      ret = (
-#if ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MIN_VALUE != 0
-          ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MIN_VALUE <= ZB_ZCL_ATTR_GET32(value) &&
-#endif
-              (ZB_ZCL_ATTR_GET32(value) <= ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MAX_VALUE) )
+      ret = (__builtin_isnan(v) ||
+             (ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MIN_VALUE <= v &&
+              v <= ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MAX_VALUE))
               ? RET_OK : RET_ERROR;
       break;
 
     case ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_ID:
-      ret = ( (ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MIN_VALUE <= ZB_ZCL_ATTR_GET32(value)) &&
-              (ZB_ZCL_ATTR_GET32(value) <= ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MAX_VALUE) )
+      ret = (__builtin_isnan(v) ||
+             (ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MIN_VALUE < v &&
+              v <= ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MAX_VALUE))
               ? RET_OK : RET_ERROR;
       break;
 

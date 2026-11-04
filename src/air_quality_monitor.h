@@ -17,7 +17,18 @@
 #define ZCL_TEMPERATURE_MEASUREMENT_MEASURED_VALUE_MULTIPLIER 100
 /* Zigbee Cluster Library 4.7.2.1.1: MeasuredValue = 100x water content in % */
 #define ZCL_HUMIDITY_MEASUREMENT_MEASURED_VALUE_MULTIPLIER 100
+/* Zigbee Cluster Library 4.13.2.1.1: MeasuredValue = CO2 concentration as a fraction, 1 ppm = 1e-6 */
 #define ZCL_CO2_MEASUREMENT_MEASURED_VALUE_MULTIPLIER 0.000001
+
+/* CO2 attribute range. Max is the SCD4x output range (40 000 ppm), so any
+ * reading the sensor can produce passes the cluster's range check.
+ */
+#define AIR_QUALITY_MONITOR_ATTR_CO2_MIN \
+	((float)(0 * ZCL_CO2_MEASUREMENT_MEASURED_VALUE_MULTIPLIER))
+#define AIR_QUALITY_MONITOR_ATTR_CO2_MAX \
+	((float)(40000 * ZCL_CO2_MEASUREMENT_MEASURED_VALUE_MULTIPLIER))
+#define AIR_QUALITY_MONITOR_ATTR_CO2_TOLERANCE \
+	((float)(100 * ZCL_CO2_MEASUREMENT_MEASURED_VALUE_MULTIPLIER))
 
 /* Measurements ranges scaled for attribute values */
 #define AIR_QUALITY_MONITOR_ATTR_TEMP_MIN ( \
@@ -153,12 +164,15 @@ struct zb_zcl_humidity_measurement_attrs_t
 	zb_uint16_t tolerance;
 };
 
+/* The Concentration Measurement attributes are single precision floats
+ * (ZB_ZCL_ATTR_TYPE_SINGLE), ZBOSS reads and writes 4 bytes for each.
+ */
 struct zb_zcl_concentration_measurement_attrs_t
 {
-	zb_int16_t measure_value;
-	zb_int16_t min_measure_value;
-	zb_int16_t max_measure_value;
-	zb_uint16_t tolerance;
+	float measure_value;
+	float min_measure_value;
+	float max_measure_value;
+	float tolerance;
 };
 
 struct zb_device_ctx

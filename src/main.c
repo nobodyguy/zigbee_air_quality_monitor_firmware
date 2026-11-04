@@ -299,11 +299,9 @@ static void measurements_clusters_attr_init(void)
 	/* CO2 */
 	dev_ctx.concentration_attrs.measure_value =
 		ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_UNKNOWN;
-	dev_ctx.concentration_attrs.min_measure_value =
-		ZB_ZCL_CONCENTRATION_MEASUREMENT_MIN_VALUE_DEFAULT_VALUE;
-	dev_ctx.concentration_attrs.max_measure_value =
-		ZB_ZCL_CONCENTRATION_MEASUREMENT_MAX_VALUE_DEFAULT_VALUE; // 10 000ppm
-	dev_ctx.concentration_attrs.tolerance = 0.0001f; // 100 ppm
+	dev_ctx.concentration_attrs.min_measure_value = AIR_QUALITY_MONITOR_ATTR_CO2_MIN;
+	dev_ctx.concentration_attrs.max_measure_value = AIR_QUALITY_MONITOR_ATTR_CO2_MAX;
+	dev_ctx.concentration_attrs.tolerance = AIR_QUALITY_MONITOR_ATTR_CO2_TOLERANCE;
 }
 
 /**@brief Function to toggle the identify LED

@@ -85,41 +85,44 @@ enum zb_zcl_concentration_measurement_attr_e
 /** @brief Default value for Concentration cluster revision global attribute */
 #define ZB_ZCL_CONCENTRATION_MEASUREMENT_CLUSTER_REVISION_DEFAULT ((zb_uint16_t)0x0002u)
 
+/* All attributes of this cluster are single precision floats holding a
+ * concentration as a fraction (1 ppm = 1e-6). ZCL encodes an invalid or
+ * undefined single precision value as NaN, so compare against the *_UNKNOWN
+ * and *_UNDEFINED values with isnan(), never with ==.
+ */
+
+/** @brief Single precision NaN, the ZCL invalid value for the single type */
+#define ZB_ZCL_CONCENTRATION_MEASUREMENT_NAN __builtin_nanf("")
+
 /** @brief MeasuredValue attribute unknown value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_UNKNOWN        ((zb_uint32_t)0xFFFF)
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_UNKNOWN        ZB_ZCL_CONCENTRATION_MEASUREMENT_NAN
 
 /** @brief MinMeasuredValue attribute minimum value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MIN_VALUE  0x0000
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MIN_VALUE  0.0f
 
 /** @brief MinMeasuredValue attribute maximum value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MAX_VALUE  0x270F
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_MAX_VALUE  1.0f
 
 /** @brief MinMeasuredValue attribute undefined value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_UNDEFINED  0xFFFF
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_UNDEFINED  ZB_ZCL_CONCENTRATION_MEASUREMENT_NAN
 
-/** @brief MaxMeasuredValue attribute minimum value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MIN_VALUE  0x0001
+/** @brief MaxMeasuredValue attribute minimum value (exclusive) */
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MIN_VALUE  0.0f
 
 /** @brief MaxMeasuredValue attribute maximum value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MAX_VALUE  0x2710
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_MAX_VALUE  1.0f
 
 /** @brief MaxMeasuredValue attribute value not defined */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_UNDEFINED  0xFFFF
+#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_UNDEFINED  ZB_ZCL_CONCENTRATION_MEASUREMENT_NAN
 
 /** @brief Default value for MeasurementValue attribute */
-#define ZB_ZCL_CONCENTRATION_MEASUREMENT_VALUE_DEFAULT_VALUE ((zb_uint32_t)0xFFFF)
+#define ZB_ZCL_CONCENTRATION_MEASUREMENT_VALUE_DEFAULT_VALUE ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_UNKNOWN
 
 /** @brief Default value for MeasurementMinValue attribute */
-#define ZB_ZCL_CONCENTRATION_MEASUREMENT_MIN_VALUE_DEFAULT_VALUE ((zb_uint32_t)0xFFFF)
+#define ZB_ZCL_CONCENTRATION_MEASUREMENT_MIN_VALUE_DEFAULT_VALUE ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_UNDEFINED
 
 /** @brief Default value for MeasurementMaxValue attribute */
-#define ZB_ZCL_CONCENTRATION_MEASUREMENT_MAX_VALUE_DEFAULT_VALUE ((zb_uint32_t)0xFFFF)
-
-/** @brief Tolerance attribute minimum value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_TOLERANCE_MIN_VALUE            0x0000
-
-/** @brief Tolerance attribute maximum value */
-#define ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_TOLERANCE_MAX_VALUE            0x0800
+#define ZB_ZCL_CONCENTRATION_MEASUREMENT_MAX_VALUE_DEFAULT_VALUE ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_UNDEFINED
 
 /** @cond internals_doc */
 /*! @internal @name Concentration Measurement cluster internals
@@ -167,13 +170,14 @@ enum zb_zcl_concentration_measurement_attr_e
 
 /** @brief Declare attribute list for Concentration Measurement cluster - server side
     @param attr_list - attribute list name
-    @param value - pointer to variable to store MeasuredValue attribute
-    @param min_value - pointer to variable to store MinMeasuredValue attribute
-    @param max_value - pointer to variable to store MAxMeasuredValue attribute
+    @param value - pointer to float variable to store MeasuredValue attribute
+    @param min_value - pointer to float variable to store MinMeasuredValue attribute
+    @param max_value - pointer to float variable to store MaxMeasuredValue attribute
+    @param tolerance - pointer to float variable to store Tolerance attribute
 */
 #define ZB_ZCL_DECLARE_CONCENTRATION_MEASUREMENT_ATTRIB_LIST(attr_list,          \
     value, min_value, max_value, tolerance)                                                \
-  ZB_ZCL_START_DECLARE_ATTRIB_LIST_CLUSTER_REVISION(attr_list, ZB_ZCL_WATER_CONTENT_MEASUREMENT) \
+  ZB_ZCL_START_DECLARE_ATTRIB_LIST_CLUSTER_REVISION(attr_list, ZB_ZCL_CONCENTRATION_MEASUREMENT) \
   ZB_ZCL_SET_ATTR_DESC(ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_VALUE_ID, (value))          \
   ZB_ZCL_SET_ATTR_DESC(ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MIN_VALUE_ID, (min_value))  \
   ZB_ZCL_SET_ATTR_DESC(ZB_ZCL_ATTR_CONCENTRATION_MEASUREMENT_MAX_VALUE_ID, (max_value))  \

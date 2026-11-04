@@ -22,6 +22,7 @@ static void before(void *fixture)
 	shown_color = COLOR_NONE;
 	active = false;
 	ready = false;
+	preview_active = false;
 
 	fake_led_strip_reset();
 	rgb_led_init();
@@ -165,5 +166,100 @@ ZTEST(rgb_led, test_failed_off_write_retried)
 	fake_led_strip.update_rc = 0;
 	rgb_led_red();
 	zassert_equal(fake_led_strip.update_count, 4, "OFF must be retried on the next call");
+	assert_off();
+}
+
+ZTEST(rgb_led, test_preview_palette_color)
+{
+	rgb_led_toggle_state();
+	rgb_led_green();
+
+	zassert_ok(rgb_led_preview_palette("purple"));
+	assert_pixel(0x14, 0x00, 0x20);
+	zassert_equal(fake_led_strip.update_count, 3);
+
+	/* Measurements and toggling are tracked but not shown */
+	rgb_led_red();
+	rgb_led_toggle_state();
+	rgb_led_toggle_state();
+	zassert_equal(fake_led_strip.update_count, 3, "no writes during a preview");
+	assert_pixel(0x14, 0x00, 0x20);
+
+	rgb_led_preview_end();
+	zassert_equal(fake_led_strip.update_count, 4);
+	assert_pixel(0x20, 0x00, 0x00);
+}
+
+ZTEST(rgb_led, test_preview_any_color_then_off)
+{
+	/* Indication switched off */
+	rgb_led_green();
+
+	zassert_ok(rgb_led_preview((struct led_rgb){ .r = 0x01, .g = 0x80, .b = 0xff }));
+	assert_pixel(0x01, 0x80, 0xff);
+
+	rgb_led_preview_end();
+	assert_off();
+}
+
+ZTEST(rgb_led, test_preview_end_without_measurement)
+{
+	rgb_led_toggle_state();
+
+	zassert_ok(rgb_led_preview_palette("red"));
+	rgb_led_preview_end();
+
+	/* Nothing measured yet: the preview color must not stay on */
+	assert_off();
+}
+
+ZTEST(rgb_led, test_preview_same_as_shown_color_restored)
+{
+	rgb_led_toggle_state();
+	rgb_led_orange();
+
+	zassert_ok(rgb_led_preview_palette("green"));
+	rgb_led_preview_end();
+
+	zassert_equal(fake_led_strip.update_count, 4, "orange is written again");
+	assert_pixel(0x20, 0x10, 0x00);
+}
+
+ZTEST(rgb_led, test_preview_failed_write_reported)
+{
+	fake_led_strip.update_rc = -EIO;
+	zassert_equal(rgb_led_preview_palette("green"), -EIO);
+
+	fake_led_strip.update_rc = 0;
+	rgb_led_preview_end();
+	assert_off();
+}
+
+ZTEST(rgb_led, test_preview_unknown_name)
+{
+	zassert_equal(rgb_led_preview_palette("blue"), -EINVAL);
+	zassert_equal(fake_led_strip.update_count, 1, "only the init write");
+}
+
+ZTEST(rgb_led, test_preview_end_without_preview)
+{
+	rgb_led_preview_end();
+	zassert_equal(fake_led_strip.update_count, 1, "only the init write");
+}
+
+ZTEST(rgb_led, test_palette_names)
+{
+	static const char *const expected[] = { "green", "orange", "red", "purple", "off" };
+	const char *help;
+	size_t i;
+
+	for (i = 0; rgb_led_palette_name(i, &help) != NULL; i++) {
+		zassert_true(i < ARRAY_SIZE(expected), "unexpected palette entry");
+		zassert_equal(strcmp(rgb_led_palette_name(i, NULL), expected[i]), 0,
+			      "palette entry %zu", i);
+		zassert_not_null(help);
+		zassert_ok(rgb_led_preview_palette(expected[i]));
+	}
+	zassert_equal(i, ARRAY_SIZE(expected));
 	assert_off();
 }

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/led_strip.h>
 #include <zephyr/device.h>
@@ -37,6 +39,19 @@ static const struct led_rgb colors[] = {
 	[COLOR_FAULT] = RGB(0x14, 0x00, 0x20), /* purple: sensor fault */
 };
 
+/* Names of the colors above, for previewing them from the shell */
+static const struct {
+	const char *name;
+	const char *help;
+	enum rgb_led_color color;
+} palette[] = {
+	{ "green", "CO2 below 1000 ppm", COLOR_GREEN },
+	{ "orange", "CO2 1000 - 1600 ppm", COLOR_ORANGE },
+	{ "red", "CO2 above 1600 ppm", COLOR_RED },
+	{ "purple", "CO2 sensor fault", COLOR_FAULT },
+	{ "off", "LED off", COLOR_OFF },
+};
+
 static const struct device *const strip = DEVICE_DT_GET(STRIP_NODE);
 
 /* Called from both the button handler and the ZBOSS thread. */
@@ -50,6 +65,10 @@ static enum rgb_led_color measured_color = COLOR_NONE;
 static enum rgb_led_color shown_color = COLOR_NONE;
 static bool active;
 static bool ready;
+/* Set while the strip shows a color previewed from the shell. Measurements
+ * and the on/off toggle are still tracked, and shown when it ends.
+ */
+static bool preview_active;
 
 /* Bring the strip in line with the requested state. Must be called with
  * rgb_led_lock held. A failed write leaves shown_color unknown, so the
@@ -59,7 +78,12 @@ static void sync_strip(void)
 {
 	enum rgb_led_color target = active ? measured_color : COLOR_OFF;
 
-	if (!ready || target == COLOR_NONE || target == shown_color) {
+	/* No measurement yet: nothing to indicate */
+	if (target == COLOR_NONE) {
+		target = COLOR_OFF;
+	}
+
+	if (!ready || preview_active || target == shown_color) {
 		return;
 	}
 
@@ -124,4 +148,57 @@ void rgb_led_orange(void)
 void rgb_led_fault(void)
 {
 	set_measured_color(COLOR_FAULT);
+}
+
+int rgb_led_preview(struct led_rgb color)
+{
+	int rc = -ENODEV;
+
+	k_mutex_lock(&rgb_led_lock, K_FOREVER);
+	if (ready) {
+		preview_active = true;
+		/* The strip no longer shows the indication state */
+		shown_color = COLOR_NONE;
+		rc = led_strip_update_rgb(strip, &color, STRIP_NUM_PIXELS);
+		if (rc) {
+			LOG_ERR("couldn't update strip: %d", rc);
+		}
+	}
+	k_mutex_unlock(&rgb_led_lock);
+
+	return rc;
+}
+
+const char *rgb_led_palette_name(size_t idx, const char **help)
+{
+	if (idx >= ARRAY_SIZE(palette)) {
+		return NULL;
+	}
+
+	if (help) {
+		*help = palette[idx].help;
+	}
+
+	return palette[idx].name;
+}
+
+int rgb_led_preview_palette(const char *name)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(palette); i++) {
+		if (strcmp(name, palette[i].name) == 0) {
+			return rgb_led_preview(colors[palette[i].color]);
+		}
+	}
+
+	return -EINVAL;
+}
+
+void rgb_led_preview_end(void)
+{
+	k_mutex_lock(&rgb_led_lock, K_FOREVER);
+	if (preview_active) {
+		preview_active = false;
+		sync_strip();
+	}
+	k_mutex_unlock(&rgb_led_lock);
 }

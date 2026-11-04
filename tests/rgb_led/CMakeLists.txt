@@ -11,6 +11,12 @@ target_sources(app PRIVATE src/fake_led_strip.c)
 
 if(CONFIG_TEST_LED_STRIP_INIT_FAIL)
   target_sources(app PRIVATE src/test_not_ready.c)
+elseif(CONFIG_TEST_LED_SHELL)
+  target_sources(app PRIVATE
+    src/test_shell.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src/rgb_led.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../src/rgb_led_shell.c
+  )
 else()
   target_sources(app PRIVATE src/test_rgb_led.c)
 endif()

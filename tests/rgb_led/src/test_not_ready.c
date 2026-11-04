@@ -23,6 +23,7 @@ static void before(void *fixture)
 	shown_color = COLOR_NONE;
 	active = false;
 	ready = false;
+	preview_active = false;
 
 	fake_led_strip_reset();
 	rgb_led_init();
@@ -45,6 +46,15 @@ ZTEST(rgb_led_not_ready, test_strip_never_written)
 	rgb_led_red();
 	rgb_led_fault();
 	rgb_led_toggle_state();
+
+	zassert_equal(fake_led_strip.update_count, 0);
+}
+
+ZTEST(rgb_led_not_ready, test_preview_reports_not_ready)
+{
+	zassert_equal(rgb_led_preview((struct led_rgb){ .r = 0x20 }), -ENODEV);
+	zassert_equal(rgb_led_preview_palette("purple"), -ENODEV);
+	rgb_led_preview_end();
 
 	zassert_equal(fake_led_strip.update_count, 0);
 }

@@ -7,5 +7,11 @@ config TEST_LED_STRIP_INIT_FAIL
 	  Make the fake LED strip device fail its init, so device_is_ready()
 	  reports it as not ready.
 
+config TEST_LED_SHELL
+	bool "Test the led shell commands"
+	help
+	  Build the 'led' shell commands with the dummy shell backend and
+	  run their tests instead of the state machine tests.
+
 rsource "../common/Kconfig"
 source "Kconfig.zephyr"

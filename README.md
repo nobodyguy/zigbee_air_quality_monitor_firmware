@@ -22,7 +22,12 @@ There are multiple USB UART commands available:
 ```bash
 scd4x self_test # sensor self test
 scd4x factory_reset # sensor factory reset, needs recalibration afterwards
+led color purple # preview a status color: green, orange, red, purple (sensor fault), off
+led rgb 20 0 32 # preview any color, components 0-255 (the status colors use up to 32)
+led auto # end the preview, show air quality again
 ```
+`help` lists all commands with a short description, `<command> -h` (e.g. `led -h`,
+`led color -h`) describes its subcommands, and Tab completes command names.
 
 Watchdog: if the Zigbee stack stops responding for 60 seconds, the device reboots
 itself. After such a reboot, the boot log shows `Previous reset caused by watchdog`.
@@ -55,8 +60,8 @@ The build produces:
 ## Tests
 Unit tests (Zephyr ztest) live in `tests/` and run on `native_posix` with twister.
 They cover the CO2 fault tracking and LED color thresholds, the Concentration
-Measurement cluster value checks, the sensor to ZCL attribute conversion and the
-RGB LED state machine. ZBOSS, the SCD4x and the LED strip are replaced by fakes,
+Measurement cluster value checks, the sensor to ZCL attribute conversion, the
+RGB LED state machine and its `led` shell commands. ZBOSS, the SCD4x and the LED strip are replaced by fakes,
 so no hardware is needed.
 
 Inside the nRF Connect SDK container:

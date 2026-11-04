@@ -8,3 +8,9 @@ tests:
   app.rgb_led.strip_not_ready:
     extra_configs:
       - CONFIG_TEST_LED_STRIP_INIT_FAIL=y
+  app.rgb_led.shell:
+    extra_configs:
+      - CONFIG_TEST_LED_SHELL=y
+      - CONFIG_SHELL=y
+      - CONFIG_SHELL_BACKEND_SERIAL=n
+      - CONFIG_SHELL_BACKEND_DUMMY=y

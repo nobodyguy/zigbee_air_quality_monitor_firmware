@@ -58,6 +58,10 @@ The first flash (which installs the MCUboot bootloader) has to be done over SWD:
 
 Zigbee network data is kept, so a paired device stays paired.
 
+`flash.sh` wraps both flashing methods (it only flashes, build first):\
+`./flash.sh swd` - MCUboot + application over SWD using a J-Link (`JLinkExe`)\
+`./flash.sh dfu` - application only over USB DFU, see below
+
 ## Firmware update over USB
 Updates use the standard USB DFU protocol with [dfu-util](https://dfu-util.sourceforge.net/)
 (`apt install dfu-util`, `brew install dfu-util`, or the Windows release).

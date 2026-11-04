@@ -24,6 +24,9 @@ scd4x self_test # sensor self test
 scd4x factory_reset # sensor factory reset, needs recalibration afterwards
 ```
 
+Watchdog: if the Zigbee stack stops responding for 60 seconds, the device reboots
+itself. After such a reboot, the boot log shows `Previous reset caused by watchdog`.
+
 ## Init west workspace (automatic)
 Use nRF Connect for VS Code extension.
 And only apply the patches manually:

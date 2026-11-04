@@ -7,7 +7,9 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/hwinfo.h>
 #include <zephyr/drivers/uart.h>
+#include <zephyr/task_wdt/task_wdt.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/dfu/mcuboot.h>
 #include <ram_pwrdn.h>
@@ -59,6 +61,15 @@ static bool co2_valid_seen;
 /* Delay for first air quality check */
 #define AIR_QUALITY_CHECK_INITIAL_DELAY_MSEC (1000 * CONFIG_FIRST_AIR_MONITOR_CHECK_DELAY_SECONDS)
 
+/* The device reboots if the ZBOSS thread doesn't feed its watchdog channel
+ * for this long. The channel is fed from a ZBOSS app alarm, so it also covers
+ * a sensor read hanging inside check_air_quality.
+ */
+#define ZBOSS_WDT_TIMEOUT_MSEC 60000
+
+/* How often the ZBOSS thread feeds its watchdog channel */
+#define ZBOSS_WDT_FEED_PERIOD_MSEC 10000
+
 /* Time of LED on state while blinking for identify mode */
 #define IDENTIFY_LED_BLINK_TIME_MSEC 500
 
@@ -87,6 +98,9 @@ LOG_MODULE_REGISTER(app, CONFIG_ZIGBEE_AIR_QUALITY_MONITOR_LOG_LEVEL);
 
 /* Stores all cluster-related attributes */
 static struct zb_device_ctx dev_ctx;
+
+/* Task watchdog channel fed by the ZBOSS thread */
+static int zboss_wdt_channel = -1;
 
 /* Attributes setup */
 ZB_ZCL_DECLARE_BASIC_ATTRIB_LIST_EXT(basic_attr_list, &dev_ctx.basic_attr.zcl_version,
@@ -159,6 +173,83 @@ static void confirm_running_image(void)
 		LOG_INF("New firmware image confirmed");
 	}
 #endif
+}
+
+/**@brief Called from the task watchdog timer (ISR context) when the ZBOSS
+ * thread stops feeding its channel.
+ *
+ * Deliberately doesn't reboot. The task watchdog stops feeding the hardware
+ * watchdog, which resets the SoC within TASK_WDT_MIN_TIMEOUT +
+ * TASK_WDT_HW_FALLBACK_DELAY. The next boot then sees a watchdog reset cause
+ * instead of a generic software reset.
+ */
+static void zboss_wdt_expired(int channel_id, void *user_data)
+{
+	ARG_UNUSED(channel_id);
+	ARG_UNUSED(user_data);
+
+	LOG_ERR("ZBOSS watchdog expired, waiting for hardware watchdog reset");
+}
+
+/**@brief Feed the ZBOSS watchdog channel and reschedule itself.
+ *
+ * Runs as a ZBOSS app alarm, so feeding stops when the ZBOSS thread hangs.
+ *
+ * @param  bufid  Unused parameter, required by ZBOSS scheduler API.
+ */
+static void zboss_wdt_feed(zb_bufid_t bufid)
+{
+	ZVUNUSED(bufid);
+
+	if (zboss_wdt_channel >= 0) {
+		task_wdt_feed(zboss_wdt_channel);
+	}
+
+	zb_ret_t zb_err = ZB_SCHEDULE_APP_ALARM(
+		zboss_wdt_feed, 0, ZB_MILLISECONDS_TO_BEACON_INTERVAL(ZBOSS_WDT_FEED_PERIOD_MSEC));
+	if (zb_err) {
+		LOG_ERR("Failed to schedule watchdog feed alarm: %d", zb_err);
+	}
+}
+
+/**@brief Log a watchdog reset cause and start the task watchdog.
+ *
+ * Must run first in main(): a soft reset (e.g. after a USB DFU) doesn't stop
+ * an already running nRF hardware watchdog, so feeding has to resume quickly.
+ */
+static void watchdog_init(void)
+{
+	uint32_t reset_cause;
+
+	if (hwinfo_get_reset_cause(&reset_cause) == 0) {
+		if (reset_cause & RESET_WATCHDOG) {
+			LOG_WRN("Previous reset caused by watchdog");
+		}
+		hwinfo_clear_reset_cause();
+	}
+
+#if DT_NODE_HAS_STATUS(DT_NODELABEL(wdt0), okay)
+	const struct device *hw_wdt = DEVICE_DT_GET(DT_NODELABEL(wdt0));
+
+	if (!device_is_ready(hw_wdt)) {
+		LOG_ERR("Hardware watchdog not ready, using task watchdog only");
+		hw_wdt = NULL;
+	}
+#else
+	const struct device *hw_wdt = NULL;
+#endif
+
+	int err = task_wdt_init(hw_wdt);
+
+	if (err) {
+		LOG_ERR("Failed to init task watchdog (err: %d)", err);
+		return;
+	}
+
+	zboss_wdt_channel = task_wdt_add(ZBOSS_WDT_TIMEOUT_MSEC, zboss_wdt_expired, NULL);
+	if (zboss_wdt_channel < 0) {
+		LOG_ERR("Failed to add ZBOSS watchdog channel (err: %d)", zboss_wdt_channel);
+	}
 }
 
 static void mandatory_clusters_attr_init(void)
@@ -515,6 +606,9 @@ void zboss_signal_handler(zb_bufid_t bufid)
 		if (err) {
 			LOG_ERR("Failed to schedule app alarm: %d", err);
 		}
+
+		/* Start feeding the ZBOSS watchdog channel from the ZBOSS thread */
+		zboss_wdt_feed(0);
 		break;
 	case ZB_BDB_SIGNAL_STEERING:
 	case ZB_BDB_SIGNAL_DEVICE_REBOOT:
@@ -545,6 +639,8 @@ void main_usb_init()
 
 void main(void)
 {
+	watchdog_init();
+
 #if defined(CONFIG_USB_DEVICE_STACK)
 	main_usb_init();
 #endif

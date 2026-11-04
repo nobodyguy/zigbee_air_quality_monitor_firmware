@@ -97,10 +97,16 @@ Updates use the standard USB DFU protocol with [dfu-util](https://dfu-util.sourc
 
 With the device running and connected over USB:
 ```bash
-dfu-util -a 1 -D build/zephyr/app_update.bin
+./flash.sh dfu
+```
+or directly with dfu-util:
+```bash
+dfu-util -d '2fe3:*,2fe3:53a1' -a 1 -D build/zephyr/app_update.bin
 ```
 dfu-util switches the device into DFU mode and downloads the image. The device then
-reboots and the bootloader installs the new firmware, which takes a few seconds.
+reboots and the bootloader installs the new firmware, which takes about 40 seconds.
+USB is disconnected meanwhile. `flash.sh` waits for the device to come back, and
+before the download, for the device to show up.
 The previous firmware is kept as a backup: if the new firmware fails to start the
 Zigbee stack, the bootloader restores the previous one on the next reset.
 
@@ -110,8 +116,9 @@ lights up and the bootloader waits for the same `dfu-util` command as above.
 
 Notes:
 - The `Invalid DFU suffix signature` warning printed by dfu-util is harmless.
-- In DFU mode the device enumerates as `2fe3:53a1`. If more than one DFU device is
-  connected, add `-d ,2fe3:53a1` to the command.
+- The device enumerates as `2fe3:0100` while the firmware runs, `2fe3:53a2` in
+  recovery mode and `2fe3:53a1` in DFU mode. The `-d` option limits dfu-util to these,
+  so other DFU capable devices (e.g. a webcam) are ignored.
 - On Linux, non-root access may need a udev rule, e.g. in `/etc/udev/rules.d/99-air-quality-monitor.rules`:
   `SUBSYSTEM=="usb", ATTR{idVendor}=="2fe3", MODE="0666"`
 - Images are signed with MCUboot's default development key

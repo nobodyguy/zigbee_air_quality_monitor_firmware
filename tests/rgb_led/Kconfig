@@ -1,0 +1,11 @@
+# Copyright (c) 2024 Jan Gnip
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_LED_STRIP_INIT_FAIL
+	bool "Fake LED strip fails to initialize"
+	help
+	  Make the fake LED strip device fail its init, so device_is_ready()
+	  reports it as not ready.
+
+rsource "../common/Kconfig"
+source "Kconfig.zephyr"

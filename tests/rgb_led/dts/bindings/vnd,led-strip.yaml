@@ -1,0 +1,12 @@
+# Copyright (c) 2024 Jan Gnip
+# SPDX-License-Identifier: Apache-2.0
+
+description: Fake LED strip recording the pixels written to it
+
+compatible: "vnd,led-strip"
+
+properties:
+  chain-length:
+    type: int
+    required: true
+    description: Number of pixels in the strip

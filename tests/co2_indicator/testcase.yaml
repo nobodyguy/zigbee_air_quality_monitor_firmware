@@ -1,0 +1,7 @@
+common:
+  tags: unit
+  platform_allow: native_posix native_posix_64
+  integration_platforms:
+    - native_posix
+tests:
+  app.co2_indicator: {}

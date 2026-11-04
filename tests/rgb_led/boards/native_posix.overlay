@@ -1,0 +1,17 @@
+/*
+ * Copyright (c) 2024 Jan Gnip
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		led-strip = &test_led_strip;
+	};
+
+	test_led_strip: test-led-strip {
+		compatible = "vnd,led-strip";
+		chain-length = <1>;
+		status = "okay";
+	};
+};

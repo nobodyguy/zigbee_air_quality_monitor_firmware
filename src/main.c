@@ -27,10 +27,6 @@
  */
 static atomic_t sensor_busy = ATOMIC_INIT(0);
 
-/* Sensor fault tracking, only accessed from the ZBOSS thread */
-static uint8_t co2_fail_count;
-static bool co2_valid_seen;
-
 #ifdef CONFIG_USB_DEVICE_STACK
 #include <zephyr/usb/usb_device.h>
 #endif /* CONFIG_USB_DEVICE_STACK */
@@ -39,7 +35,11 @@ static bool co2_valid_seen;
 
 #include "zb_range_extender.h"
 #include "air_quality_monitor.h"
+#include "co2_indicator.h"
 #include "rgb_led.h"
+
+/* Sensor fault tracking, only accessed from the ZBOSS thread */
+static struct co2_fault_tracker co2_fault;
 
 /* Manufacturer name (32 bytes). */
 #define ZIGBEE_MANUF_NAME "DIY"
@@ -54,9 +54,6 @@ static bool co2_valid_seen;
 
 /* Air quality check period */
 #define AIR_QUALITY_CHECK_PERIOD_MSEC (1000 * CONFIG_AIR_MONITOR_CHECK_PERIOD_SECONDS)
-
-/* Consecutive failed CO2 readings before the RGB LED shows a sensor fault */
-#define CO2_FAULT_THRESHOLD 3
 
 /* Delay for first air quality check */
 #define AIR_QUALITY_CHECK_INITIAL_DELAY_MSEC (1000 * CONFIG_FIRST_AIR_MONITOR_CHECK_DELAY_SECONDS)
@@ -383,7 +380,8 @@ static void check_air_quality(zb_bufid_t bufid)
 	}
 
 	int err = air_quality_monitor_check_air_quality();
-	bool co2_failed = true;
+	bool co2_read_ok = false;
+	double co2 = 0.0;
 
 	if (err) {
 		LOG_ERR("Failed to check air quality: %d", err);
@@ -398,40 +396,39 @@ static void check_air_quality(zb_bufid_t bufid)
 			LOG_ERR("Failed to update humidity: %d", err);
 		}
 
-		double co2 = 0.0;
 		err = air_quality_monitor_update_co2(&co2);
 		if (err) {
 			LOG_ERR("Failed to update co2: %d", err);
-		} else if (co2 > 0.0) {
-			co2_failed = false;
-			co2_valid_seen = true;
-			if (co2 < 1000.0) {
-				rgb_led_green();
-			} else if (co2 > 1600.0) {
-				rgb_led_red();
-			} else {
-				rgb_led_orange();
-			}
-		} else if (!co2_valid_seen) {
-			/* 0 ppm before the first valid reading: sensor still
-			 * warming up after boot. Neither a fault nor a recovery.
-			 */
-			goto reschedule;
+		} else {
+			co2_read_ok = true;
 		}
 	}
 
-	if (!co2_failed) {
-		if (co2_fail_count >= CO2_FAULT_THRESHOLD) {
-			LOG_INF("CO2 sensor recovered");
+	if (co2_reading_valid(co2_read_ok, co2)) {
+		switch (co2_level_from_ppm(co2)) {
+		case CO2_LEVEL_GOOD:
+			rgb_led_green();
+			break;
+		case CO2_LEVEL_ELEVATED:
+			rgb_led_orange();
+			break;
+		case CO2_LEVEL_HIGH:
+			rgb_led_red();
+			break;
 		}
-		co2_fail_count = 0;
-	} else if (co2_fail_count < CO2_FAULT_THRESHOLD) {
-		co2_fail_count++;
-		if (co2_fail_count == CO2_FAULT_THRESHOLD) {
-			LOG_WRN("%d consecutive CO2 readings failed, indicating sensor fault",
-				CO2_FAULT_THRESHOLD);
-			rgb_led_fault();
-		}
+	}
+
+	switch (co2_fault_tracker_update(&co2_fault, co2_read_ok, co2)) {
+	case CO2_FAULT_EVENT_FAULT:
+		LOG_WRN("%d consecutive CO2 readings failed, indicating sensor fault",
+			CO2_FAULT_THRESHOLD);
+		rgb_led_fault();
+		break;
+	case CO2_FAULT_EVENT_RECOVERED:
+		LOG_INF("CO2 sensor recovered");
+		break;
+	case CO2_FAULT_EVENT_NONE:
+		break;
 	}
 
 reschedule:

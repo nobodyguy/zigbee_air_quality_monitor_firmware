@@ -1,0 +1,10 @@
+common:
+  tags: unit
+  platform_allow: native_posix native_posix_64
+  integration_platforms:
+    - native_posix
+tests:
+  app.rgb_led: {}
+  app.rgb_led.strip_not_ready:
+    extra_configs:
+      - CONFIG_TEST_LED_STRIP_INIT_FAIL=y

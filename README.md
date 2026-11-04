@@ -52,6 +52,27 @@ The build produces:
 
 > The MCUboot module was added to `west.yml`; run `west update` after pulling this change.
 
+## Tests
+Unit tests (Zephyr ztest) live in `tests/` and run on `native_posix` with twister.
+They cover the CO2 fault tracking and LED color thresholds, the Concentration
+Measurement cluster value checks, the sensor to ZCL attribute conversion and the
+RGB LED state machine. ZBOSS, the SCD4x and the LED strip are replaced by fakes,
+so no hardware is needed.
+
+Inside the nRF Connect SDK container:
+```bash
+./tests/run_tests.sh
+```
+From the host, with the container running:
+```bash
+docker exec <container> /workdir/project/tests/run_tests.sh
+```
+Extra arguments go to twister, e.g. `--inline-logs` to print the log of a failing test.
+Results are written to `/tmp/twister-out` inside the container.
+
+> Twister derives test names by stripping every `test_` from the function name,
+> so don't use `test_` anywhere but as the prefix (e.g. `test_self_test_x` breaks the report).
+
 ## Flashing
 The first flash (which installs the MCUboot bootloader) has to be done over SWD:\
 `west flash --runner blackmagicprobe --elf-file build/zephyr/merged.hex`

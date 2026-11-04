@@ -1,0 +1,7 @@
+# Copyright (c) 2024 Jan Gnip
+# SPDX-License-Identifier: Apache-2.0
+
+# Log module of the application sources under test
+module = ZIGBEE_AIR_QUALITY_MONITOR
+module-str = Zigbee air quality monitor
+source "subsys/logging/Kconfig.template.log_config"

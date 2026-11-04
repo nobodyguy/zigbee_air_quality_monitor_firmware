@@ -303,30 +303,32 @@ static void measurements_clusters_attr_init(void)
 
 /**@brief Function to toggle the identify LED
  *
- * @param  bufid  Unused parameter, required by ZBOSS scheduler API.
+ * @param  param  Unused. Not a ZBOSS buffer, must not be freed.
  */
-static void toggle_identify_led(zb_bufid_t bufid)
+static void toggle_identify_led(zb_uint8_t param)
 {
 	static int blink_status;
 
+	ZVUNUSED(param);
+
 	dk_set_led(IDENTIFY_LED, (++blink_status) % 2);
-	if (bufid) {
-		zb_buf_free(bufid);
-	}
 	ZB_SCHEDULE_APP_ALARM(toggle_identify_led, 0, ZB_MILLISECONDS_TO_BEACON_INTERVAL(100));
 }
 
 /**@brief Function to handle identify notification events on the first endpoint.
  *
- * @param  bufid  Unused parameter, required by ZBOSS scheduler API.
+ * ZBOSS calls it with ZB_TRUE when identification starts and ZB_FALSE when it
+ * stops (zcl_identify_commands.c). The argument is a flag, not a buffer.
+ *
+ * @param  identify_on  Non-zero when identification starts.
  */
-static void identify_cb(zb_bufid_t bufid)
+static void identify_cb(zb_uint8_t identify_on)
 {
 	zb_ret_t zb_err_code;
 
-	if (bufid) {
+	if (identify_on) {
 		/* Schedule a self-scheduling function that will toggle the LED */
-		ZB_SCHEDULE_APP_CALLBACK(toggle_identify_led, bufid);
+		ZB_SCHEDULE_APP_CALLBACK(toggle_identify_led, 0);
 	} else {
 		/* Cancel the toggling function alarm and turn off LED */
 		zb_err_code = ZB_SCHEDULE_APP_ALARM_CANCEL(toggle_identify_led, ZB_ALARM_ANY_PARAM);

@@ -208,7 +208,11 @@ void air_quality_monitor_init(void);
  * @retval -EBUSY  A maintenance command (calibration, factory reset, self
  *                 test) is using the sensor. Not a sensor fault, try again
  *                 later.
- * @return Other negative error code if the sensor read failed.
+ * @retval -EAGAIN Periodic measurement was (re)started and its first
+ *                 sample isn't ready yet. Not a sensor fault, try again
+ *                 later.
+ * @return Other negative error code if the sensor read failed, or periodic
+ *         measurement couldn't be restarted.
  */
 int air_quality_monitor_check_air_quality(void);
 
@@ -234,7 +238,10 @@ int air_quality_monitor_update_humidity(void);
 int air_quality_monitor_update_co2(double* co2);
 
 /* The maintenance commands below wait until the sensor is free and block
- * for up to ~10 s, so they must not be called from the ZBOSS thread.
+ * for up to ~10 s, so they must not be called from the ZBOSS thread. They
+ * stop periodic measurement and always try to restart it once stopped. A
+ * failed restart is returned when the command itself succeeded, and the
+ * next air_quality_monitor_check_air_quality() retries it.
  */
 
 /**

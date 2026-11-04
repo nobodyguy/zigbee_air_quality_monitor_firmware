@@ -30,11 +30,64 @@ static const struct device *scd = DEVICE_DT_GET_ANY(sensirion_scd4x);
  */
 static K_MUTEX_DEFINE(scd_lock);
 
+/* Time from starting periodic measurement until the first sample is ready.
+ * The SCD4x delivers a sample every 5 s in normal periodic mode, which this
+ * board uses (low power periodic mode would need 30 s).
+ */
+#define SCD4X_FIRST_SAMPLE_MSEC 5500
+
+/* Periodic measurement state, protected by scd_lock.
+ *
+ * The driver's sample fetch polls the data ready flag in a loop without a
+ * timeout. While periodic measurement is stopped, or restarted and its
+ * first sample isn't ready yet, a fetch would block the calling thread
+ * until a sample arrives, or forever if it never does.
+ */
+static bool measuring;
+static int64_t first_sample_at;
+
+static int start_measurement_locked(void)
+{
+	int err = sensirion_scd4x_start_periodic_measurement(scd);
+
+	if (err) {
+		LOG_ERR("Failed to start periodic measurement: %d", err);
+		measuring = false;
+	} else {
+		measuring = true;
+		first_sample_at = k_uptime_get() + SCD4X_FIRST_SAMPLE_MSEC;
+	}
+
+	return err;
+}
+
+static int stop_measurement_locked(void)
+{
+	int err = sensirion_scd4x_stop_periodic_measurement(scd);
+
+	if (err) {
+		/* State unknown, most likely still measuring */
+		LOG_ERR("Failed to stop periodic measurement: %d", err);
+	} else {
+		measuring = false;
+	}
+
+	return err;
+}
+
 void air_quality_monitor_init(void)
 {
 	if (scd == NULL || device_is_ready(scd) == false) {
 		LOG_ERR("Failed to initialize SCD4X device");
 	}
+
+	/* The driver starts periodic measurement in its init. The first
+	 * sample after boot is covered by the initial check delay.
+	 */
+	k_mutex_lock(&scd_lock, K_FOREVER);
+	measuring = true;
+	first_sample_at = 0;
+	k_mutex_unlock(&scd_lock);
 }
 
 int air_quality_monitor_check_air_quality(void)
@@ -44,6 +97,21 @@ int air_quality_monitor_check_air_quality(void)
 	 */
 	if (k_mutex_lock(&scd_lock, K_NO_WAIT)) {
 		return -EBUSY;
+	}
+
+	if (!measuring) {
+		/* A maintenance command couldn't restart measurement. Retry
+		 * here, a failure counts as a failed reading.
+		 */
+		int err = start_measurement_locked();
+
+		k_mutex_unlock(&scd_lock);
+		return err ? err : -EAGAIN;
+	}
+
+	if (k_uptime_get() < first_sample_at) {
+		k_mutex_unlock(&scd_lock);
+		return -EAGAIN;
 	}
 
 	int err = sensor_sample_fetch(scd);
@@ -160,23 +228,38 @@ int air_quality_monitor_update_co2(double* co2)
 	return err;
 }
 
+static int calibrate_locked(void)
+{
+	int err = stop_measurement_locked();
+
+	if (err) {
+		return err;
+	}
+
+	err = sensirion_scd4x_calibrate(scd);
+	if (err) {
+		LOG_ERR("Forced recalibration failed: %d", err);
+	}
+
+	int start_err = start_measurement_locked();
+
+	return err ? err : start_err;
+}
+
 int air_quality_monitor_calibrate(void)
 {
 	k_mutex_lock(&scd_lock, K_FOREVER);
-	sensirion_scd4x_stop_periodic_measurement(scd);
-	sensirion_scd4x_calibrate(scd);
-	sensirion_scd4x_start_periodic_measurement(scd);
+	int err = calibrate_locked();
 	k_mutex_unlock(&scd_lock);
-	return 0;
+
+	return err;
 }
 
 static int factory_reset_locked(void)
 {
-	int err;
+	int err = stop_measurement_locked();
 
-	err = sensirion_scd4x_stop_periodic_measurement(scd);
 	if (err) {
-		LOG_ERR("Failed to stop periodic measurement: %d", err);
 		return err;
 	}
 
@@ -187,8 +270,9 @@ static int factory_reset_locked(void)
 		LOG_INF("SCD4X factory reset complete");
 	}
 
-	sensirion_scd4x_start_periodic_measurement(scd);
-	return err;
+	int start_err = start_measurement_locked();
+
+	return err ? err : start_err;
 }
 
 int air_quality_monitor_factory_reset(void)
@@ -202,11 +286,9 @@ int air_quality_monitor_factory_reset(void)
 
 static int self_test_locked(void)
 {
-	int err;
+	int err = stop_measurement_locked();
 
-	err = sensirion_scd4x_stop_periodic_measurement(scd);
 	if (err) {
-		LOG_ERR("Failed to stop periodic measurement: %d", err);
 		return err;
 	}
 
@@ -218,8 +300,9 @@ static int self_test_locked(void)
 		LOG_INF("SCD4X self test PASSED");
 	}
 
-	sensirion_scd4x_start_periodic_measurement(scd);
-	return err;
+	int start_err = start_measurement_locked();
+
+	return err ? err : start_err;
 }
 
 int air_quality_monitor_self_test(void)

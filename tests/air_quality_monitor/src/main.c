@@ -25,13 +25,17 @@ static void before(void *fixture)
 
 	zboss_fake_reset();
 	fake_scd4x_reset();
+	/* Reset the periodic measurement state left by the previous test */
+	air_quality_monitor_init();
 }
 
 static void *setup(void)
 {
-	air_quality_monitor_init();
 	return NULL;
 }
+
+/* Long enough for the first sample after a measurement restart */
+#define FIRST_SAMPLE_WAIT K_MSEC(5500)
 
 ZTEST_SUITE(air_quality_monitor, NULL, setup, before, NULL, NULL);
 
@@ -240,7 +244,75 @@ ZTEST(air_quality_monitor, test_check_skipped_while_maintenance_runs)
 	zassert_equal(air_quality_monitor_check_air_quality(), -EBUSY);
 
 	finish_held_calibration(&release);
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN,
+		      "measurement was just restarted");
+	k_sleep(FIRST_SAMPLE_WAIT);
 	zassert_equal(air_quality_monitor_check_air_quality(), 0);
+}
+
+ZTEST(air_quality_monitor, test_check_waits_for_first_sample_after_restart)
+{
+	zassert_equal(air_quality_monitor_calibrate(), 0);
+
+	/* A fetch now would poll the sensor until its first sample. Make it
+	 * fail so a fetch would show up in the result.
+	 */
+	fake_scd4x.fetch_rc = -EIO;
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN);
+	k_sleep(K_MSEC(2000));
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN);
+
+	k_sleep(FIRST_SAMPLE_WAIT);
+	zassert_equal(air_quality_monitor_check_air_quality(), -EIO, "sample must be fetched");
+}
+
+ZTEST(air_quality_monitor, test_check_retries_failed_restart)
+{
+	fake_scd4x.rc[FAKE_SCD4X_START_PERIODIC] = -EIO;
+	zassert_equal(air_quality_monitor_calibrate(), -EIO, "failed restart must be reported");
+
+	/* Measurement is stopped: no fetch, which would poll forever, but
+	 * another start. A failed start counts as a failed reading.
+	 */
+	fake_scd4x.calls_count = 0;
+	zassert_equal(air_quality_monitor_check_air_quality(), -EIO);
+	zassert_equal(fake_scd4x.calls_count, 1);
+	zassert_equal(fake_scd4x.calls[0], FAKE_SCD4X_START_PERIODIC);
+
+	fake_scd4x.rc[FAKE_SCD4X_START_PERIODIC] = 0;
+	fake_scd4x.calls_count = 0;
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN, "restarted");
+	zassert_equal(fake_scd4x.calls_count, 1);
+
+	k_sleep(FIRST_SAMPLE_WAIT);
+	fake_scd4x.calls_count = 0;
+	zassert_equal(air_quality_monitor_check_air_quality(), 0);
+	zassert_equal(fake_scd4x.calls_count, 0, "no more restarts");
+}
+
+ZTEST(air_quality_monitor, test_calibrate_stop_failure)
+{
+	static const enum fake_scd4x_call expected[] = { FAKE_SCD4X_STOP_PERIODIC };
+
+	fake_scd4x.rc[FAKE_SCD4X_STOP_PERIODIC] = -EIO;
+	zassert_equal(air_quality_monitor_calibrate(), -EIO);
+	assert_calls(expected, ARRAY_SIZE(expected));
+
+	/* Still measuring, reads go on */
+	zassert_equal(air_quality_monitor_check_air_quality(), 0);
+}
+
+ZTEST(air_quality_monitor, test_calibrate_failure_restarts_measurement)
+{
+	static const enum fake_scd4x_call expected[] = {
+		FAKE_SCD4X_STOP_PERIODIC,
+		FAKE_SCD4X_CALIBRATE,
+		FAKE_SCD4X_START_PERIODIC,
+	};
+
+	fake_scd4x.rc[FAKE_SCD4X_CALIBRATE] = -EIO;
+	zassert_equal(air_quality_monitor_calibrate(), -EIO);
+	assert_calls(expected, ARRAY_SIZE(expected));
 }
 
 ZTEST(air_quality_monitor, test_calibrate_restarts_measurement)

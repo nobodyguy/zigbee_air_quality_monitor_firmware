@@ -373,11 +373,13 @@ static void check_air_quality(zb_bufid_t bufid)
 	bool co2_read_ok = false;
 	double co2 = 0.0;
 
-	if (err == -EBUSY) {
-		/* A maintenance command is using the sensor. Skip this cycle,
-		 * it's neither a reading nor a sensor fault.
+	if (err == -EBUSY || err == -EAGAIN) {
+		/* A maintenance command is using the sensor, or measurement
+		 * was just restarted. Skip this cycle, it's neither a reading
+		 * nor a sensor fault.
 		 */
-		LOG_DBG("Sensor busy, skipping air quality check");
+		LOG_DBG("Sensor %s, skipping air quality check",
+			err == -EBUSY ? "busy" : "restarting");
 		goto reschedule;
 	} else if (err) {
 		LOG_ERR("Failed to check air quality: %d", err);

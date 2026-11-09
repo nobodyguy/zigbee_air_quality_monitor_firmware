@@ -1,0 +1,6 @@
+west-commands:
+  - file: scripts/apply_patches.py
+    commands:
+      - name: apply-patches
+        class: ApplyPatches
+        help: apply the SDK patches in patches/

@@ -50,9 +50,11 @@ west update
 It works inside the devcontainer, and on the host it runs itself in the running
 devcontainer. Arguments after `--` go to `west build`, e.g. `./build.sh -- -DCONFIG_X=y`.
 
-`build.sh` applies the SDK patches in `patches/` first (`apply_patches.sh`, which can
-also be run on its own). Applied patches are skipped, and when a patch in this repo
-has changed, the older applied version is replaced by the current one.
+`build.sh` applies the SDK patches in `patches/` first, with the `west apply-patches`
+command from this repo (`scripts/apply_patches.py`). It can also be run on its own,
+e.g. when building from nRF Connect for VS Code, which doesn't use `build.sh`: run it
+before the first build and after `west update`. Applied patches are skipped, and when
+a patch in this repo has changed, the older applied version is replaced by the current one.
 
 The build produces:
 - `build/zephyr/merged.hex` - MCUboot bootloader + signed application, for flashing over SWD

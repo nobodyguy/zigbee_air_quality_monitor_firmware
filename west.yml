@@ -17,5 +17,6 @@ manifest:
       path: modules/sensirion_drivers
       url: https://github.com/nobodyguy/sensirion_zephyr_drivers.git
       revision: fa90e78194aa330e8f8fa5ce3716fc5a87c4c2aa
-self:
+  self:
     path: project
+    west-commands: scripts/west-commands.yml

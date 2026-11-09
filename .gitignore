@@ -54,3 +54,4 @@ dkms.conf
 build/
 .vscode/
 __pycache__/
+ncs_env.local.sh

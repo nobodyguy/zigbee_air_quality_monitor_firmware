@@ -5,9 +5,11 @@
 #   ./build.sh clean   pristine build, from scratch
 #
 # Arguments after that go to `west build`, e.g. ./build.sh -- -DCONFIG_X=y
-# Applies the SDK patches first (west apply-patches). Runs inside the
-# nRF Connect SDK container; on the host it runs itself in the running
-# devcontainer. Then flash with ./flash.sh swd or ./flash.sh dfu.
+# Applies the SDK patches first (west apply-patches). Runs with the west
+# workspace and toolchain from ncs_env.sh: inside the nRF Connect SDK
+# container, or natively when ncs_env.local.sh points to them (e.g. on
+# Windows). Otherwise it runs itself in the running devcontainer.
+# Then flash with ./flash.sh swd or ./flash.sh dfu.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -16,8 +18,10 @@ IMAGE=nordicplayground/nrfconnect-sdk:v2.2-branch
 # Where the devcontainer mounts this repo (.devcontainer.json)
 CONTAINER_PROJECT=/workdir/project
 
-# On the host: run in the devcontainer, or the container named in NCS_CONTAINER
-if [[ ! -d /workdir/zephyr ]]; then
+source ./ncs_env.sh
+
+# No workspace here: run in the devcontainer, or the container named in NCS_CONTAINER
+if [[ ! -d "$ZEPHYR_BASE" ]]; then
 	command -v docker >/dev/null || { echo "docker not found." >&2; exit 1; }
 	container="${NCS_CONTAINER:-$(docker ps -q --filter "ancestor=$IMAGE" | head -n 1)}"
 	if [[ -z "$container" ]]; then
@@ -36,7 +40,6 @@ if [[ "${1:-}" == clean ]]; then
 fi
 BUILD_DIR="${BUILD_DIR:-build}"
 
-source ./ncs_env.sh
 west apply-patches
 west build -b zigbee -d "$BUILD_DIR" -p "$pristine" "$@"
 

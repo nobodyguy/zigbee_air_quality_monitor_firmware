@@ -47,8 +47,33 @@ west update
 ./build.sh         # incremental build
 ./build.sh clean   # pristine build, from scratch
 ```
-It works inside the devcontainer, and on the host it runs itself in the running
-devcontainer. Arguments after `--` go to `west build`, e.g. `./build.sh -- -DCONFIG_X=y`.
+It works inside the devcontainer, natively with a local toolchain (see below), and
+otherwise on the host it runs itself in the running devcontainer.
+Arguments after `--` go to `west build`, e.g. `./build.sh -- -DCONFIG_X=y`.
+
+### Building without Docker
+`./setup_env.sh` sets up a local build environment, in Git Bash on Windows or on
+Linux/macOS, without installing anything system wide:
+```bash
+./setup_env.sh                  # everything in C:/ncs (Windows) or ~/ncs
+./setup_env.sh --ncs-dir D:/ncs # or elsewhere
+./build.sh
+```
+It reads the NCS version from `west.yml` and puts into `<ncs-dir>`:
+- `nrfutil/` - [nrfutil](https://www.nordicsemi.com/Products/Development-tools/nRF-Util),
+  downloaded unless it's on PATH
+- `toolchains/` - the NCS toolchain (shared with nRF Connect for VS Code, if installed)
+- `workspaces/air-quality-monitor/` - the west workspace with this repo linked as
+  `project/`, with only the modules from `west.yml` (about 600 MB for NCS v2.2.0)
+
+and writes `ncs_env.local.sh` (not in git), which `ncs_env.sh` and so `build.sh` use.
+Nothing is added to PATH or the registry. After changing the NCS version in `west.yml`,
+run `./setup_env.sh` again (`ncs_env.sh` warns when they differ); `--workspace DIR`
+sets up a separate workspace, e.g. to keep the old one.
+
+To remove it all, delete the `project` link first, so the repo isn't deleted with it
+(`cmd //c "rmdir C:\ncs\workspaces\air-quality-monitor\project"` on Windows),
+then `<ncs-dir>` and `ncs_env.local.sh`.
 
 `build.sh` applies the SDK patches in `patches/` first, with the `west apply-patches`
 command from this repo (`scripts/apply_patches.py`). It can also be run on its own,

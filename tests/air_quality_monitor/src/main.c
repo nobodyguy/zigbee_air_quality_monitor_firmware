@@ -9,6 +9,7 @@
  */
 
 #include <string.h>
+#include <zephyr/drivers/sensor/scd4x.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/ztest.h>
 
@@ -19,23 +20,37 @@
 /* air_quality_monitor.c only declares the module, main.c registers it */
 LOG_MODULE_REGISTER(app, CONFIG_ZIGBEE_AIR_QUALITY_MONITOR_LOG_LEVEL);
 
+/* Long enough for the first sample after a measurement restart */
+#define FIRST_SAMPLE_WAIT K_MSEC(5500)
+
+/* Writing the settings: temperature offset, altitude, automatic calibration */
+#define SETTINGS_CALLS FAKE_SCD4X_ATTR_SET, FAKE_SCD4X_ATTR_SET, FAKE_SCD4X_ATTR_SET
+
+static void forget_calls(void)
+{
+	fake_scd4x.calls_count = 0;
+	fake_scd4x.attrs_count = 0;
+}
+
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
 	zboss_fake_reset();
 	fake_scd4x_reset();
-	/* Reset the periodic measurement state left by the previous test */
+	/* Reset the periodic measurement state left by the previous test.
+	 * Init writes the settings, which restarts measurement: wait for its
+	 * first sample.
+	 */
 	air_quality_monitor_init();
+	k_sleep(FIRST_SAMPLE_WAIT);
+	forget_calls();
 }
 
 static void *setup(void)
 {
 	return NULL;
 }
-
-/* Long enough for the first sample after a measurement restart */
-#define FIRST_SAMPLE_WAIT K_MSEC(5500)
 
 ZTEST_SUITE(air_quality_monitor, NULL, setup, before, NULL, NULL);
 
@@ -82,6 +97,29 @@ static void assert_calls(const enum fake_scd4x_call *expected, size_t count)
 	for (size_t i = 0; i < count; i++) {
 		zassert_equal(fake_scd4x.calls[i], expected[i], "SCD4x call %zu", i);
 	}
+}
+
+static void assert_attr(size_t i, enum sensor_attribute_scd4x attr, int32_t value)
+{
+	zassert_true(i < fake_scd4x.attrs_count, "missing attribute write %zu", i);
+
+	const struct fake_scd4x_attr *a = &fake_scd4x.attrs[i];
+
+	zassert_equal(a->chan, SENSOR_CHAN_ALL, "attribute write %zu channel", i);
+	zassert_equal((int)a->attr, (int)attr, "attribute write %zu attribute", i);
+	zassert_equal(a->val.val1, value, "attribute write %zu value", i);
+	zassert_equal(a->val.val2, 0, "attribute write %zu fraction", i);
+}
+
+/* The settings from Kconfig, written from the first-th attribute write on */
+static void assert_settings(size_t first)
+{
+	zassert_equal(fake_scd4x.attrs_count, first + 3, "settings writes");
+	assert_attr(first, SENSOR_ATTR_SCD4X_TEMPERATURE_OFFSET,
+		    CONFIG_AIR_MONITOR_SCD4X_TEMPERATURE_OFFSET);
+	assert_attr(first + 1, SENSOR_ATTR_SCD4X_SENSOR_ALTITUDE, CONFIG_AIR_MONITOR_SCD4X_ALTITUDE);
+	assert_attr(first + 2, SENSOR_ATTR_SCD4X_AUTOMATIC_CALIB_ENABLE,
+		    IS_ENABLED(CONFIG_AIR_MONITOR_SCD4X_AUTO_CALIBRATION));
 }
 
 ZTEST(air_quality_monitor, test_check_air_quality_returns_fetch_result)
@@ -254,8 +292,8 @@ ZTEST(air_quality_monitor, test_check_waits_for_first_sample_after_restart)
 {
 	zassert_equal(air_quality_monitor_calibrate(), 0);
 
-	/* A fetch now would poll the sensor until its first sample. Make it
-	 * fail so a fetch would show up in the result.
+	/* A fetch now would return the values from before the restart. Make
+	 * it fail so a fetch would show up in the result.
 	 */
 	fake_scd4x.fetch_rc = -EIO;
 	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN);
@@ -266,85 +304,110 @@ ZTEST(air_quality_monitor, test_check_waits_for_first_sample_after_restart)
 	zassert_equal(air_quality_monitor_check_air_quality(), -EIO, "sample must be fetched");
 }
 
-ZTEST(air_quality_monitor, test_check_retries_failed_restart)
+ZTEST(air_quality_monitor, test_init_writes_settings)
 {
-	fake_scd4x.rc[FAKE_SCD4X_START_PERIODIC] = -EIO;
-	zassert_equal(air_quality_monitor_calibrate(), -EIO, "failed restart must be reported");
+	static const enum fake_scd4x_call expected[] = { SETTINGS_CALLS };
 
-	/* Measurement is stopped: no fetch, which would poll forever, but
-	 * another start. A failed start counts as a failed reading.
+	fake_scd4x_reset();
+	air_quality_monitor_init();
+	assert_calls(expected, ARRAY_SIZE(expected));
+	assert_settings(0);
+
+	/* Writing the settings restarted measurement */
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN);
+}
+
+ZTEST(air_quality_monitor, test_check_retries_failed_init)
+{
+	fake_scd4x_reset();
+	fake_scd4x.rc[FAKE_SCD4X_ATTR_SET] = -EIO;
+	air_quality_monitor_init();
+	zassert_equal(fake_scd4x.calls_count, 1, "must stop at the first failed write");
+
+	/* Measurement may be stopped: no fetch, which would return stale
+	 * values, but another try. A failure counts as a failed reading.
 	 */
-	fake_scd4x.calls_count = 0;
+	forget_calls();
 	zassert_equal(air_quality_monitor_check_air_quality(), -EIO);
 	zassert_equal(fake_scd4x.calls_count, 1);
-	zassert_equal(fake_scd4x.calls[0], FAKE_SCD4X_START_PERIODIC);
 
-	fake_scd4x.rc[FAKE_SCD4X_START_PERIODIC] = 0;
-	fake_scd4x.calls_count = 0;
+	fake_scd4x.rc[FAKE_SCD4X_ATTR_SET] = 0;
+	forget_calls();
 	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN, "restarted");
-	zassert_equal(fake_scd4x.calls_count, 1);
+	assert_settings(0);
 
 	k_sleep(FIRST_SAMPLE_WAIT);
-	fake_scd4x.calls_count = 0;
+	forget_calls();
 	zassert_equal(air_quality_monitor_check_air_quality(), 0);
 	zassert_equal(fake_scd4x.calls_count, 0, "no more restarts");
 }
 
-ZTEST(air_quality_monitor, test_calibrate_stop_failure)
+ZTEST(air_quality_monitor, test_check_retries_failed_restart)
 {
-	static const enum fake_scd4x_call expected[] = { FAKE_SCD4X_STOP_PERIODIC };
-
-	fake_scd4x.rc[FAKE_SCD4X_STOP_PERIODIC] = -EIO;
+	fake_scd4x.rc[FAKE_SCD4X_FORCED_RECALIBRATION] = -EIO;
+	fake_scd4x.rc[FAKE_SCD4X_ATTR_SET] = -EIO;
 	zassert_equal(air_quality_monitor_calibrate(), -EIO);
-	assert_calls(expected, ARRAY_SIZE(expected));
 
-	/* Still measuring, reads go on */
+	forget_calls();
+	zassert_equal(air_quality_monitor_check_air_quality(), -EIO);
+	zassert_equal(fake_scd4x.calls_count, 1);
+	zassert_equal(fake_scd4x.calls[0], FAKE_SCD4X_ATTR_SET);
+
+	fake_scd4x.rc[FAKE_SCD4X_ATTR_SET] = 0;
+	forget_calls();
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN, "restarted");
+	assert_settings(0);
+
+	k_sleep(FIRST_SAMPLE_WAIT);
+	forget_calls();
 	zassert_equal(air_quality_monitor_check_air_quality(), 0);
+	zassert_equal(fake_scd4x.calls_count, 0, "no more restarts");
+}
+
+ZTEST(air_quality_monitor, test_calibrate_success)
+{
+	static const enum fake_scd4x_call expected[] = { FAKE_SCD4X_FORCED_RECALIBRATION };
+
+	zassert_equal(air_quality_monitor_calibrate(), 0);
+	assert_calls(expected, ARRAY_SIZE(expected));
+	zassert_equal(fake_scd4x.frc_target, CONFIG_AIR_MONITOR_SCD4X_CALIBRATION_PPM);
+
+	/* The driver restarted measurement */
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN);
 }
 
 ZTEST(air_quality_monitor, test_calibrate_failure_restarts_measurement)
 {
 	static const enum fake_scd4x_call expected[] = {
-		FAKE_SCD4X_STOP_PERIODIC,
-		FAKE_SCD4X_CALIBRATE,
-		FAKE_SCD4X_START_PERIODIC,
+		FAKE_SCD4X_FORCED_RECALIBRATION,
+		SETTINGS_CALLS,
 	};
 
-	fake_scd4x.rc[FAKE_SCD4X_CALIBRATE] = -EIO;
+	fake_scd4x.rc[FAKE_SCD4X_FORCED_RECALIBRATION] = -EIO;
 	zassert_equal(air_quality_monitor_calibrate(), -EIO);
 	assert_calls(expected, ARRAY_SIZE(expected));
+	assert_settings(0);
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN, "restarted");
 }
 
-ZTEST(air_quality_monitor, test_calibrate_restarts_measurement)
+ZTEST(air_quality_monitor, test_factory_reset_writes_settings_again)
 {
 	static const enum fake_scd4x_call expected[] = {
-		FAKE_SCD4X_STOP_PERIODIC,
-		FAKE_SCD4X_CALIBRATE,
-		FAKE_SCD4X_START_PERIODIC,
-	};
-
-	zassert_equal(air_quality_monitor_calibrate(), 0);
-	assert_calls(expected, ARRAY_SIZE(expected));
-}
-
-ZTEST(air_quality_monitor, test_factory_reset_success)
-{
-	static const enum fake_scd4x_call expected[] = {
-		FAKE_SCD4X_STOP_PERIODIC,
 		FAKE_SCD4X_FACTORY_RESET,
-		FAKE_SCD4X_START_PERIODIC,
+		SETTINGS_CALLS,
 	};
 
 	zassert_equal(air_quality_monitor_factory_reset(), 0);
 	assert_calls(expected, ARRAY_SIZE(expected));
+	assert_settings(0);
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN, "restarted");
 }
 
 ZTEST(air_quality_monitor, test_factory_reset_failure_restarts_measurement)
 {
 	static const enum fake_scd4x_call expected[] = {
-		FAKE_SCD4X_STOP_PERIODIC,
 		FAKE_SCD4X_FACTORY_RESET,
-		FAKE_SCD4X_START_PERIODIC,
+		SETTINGS_CALLS,
 	};
 
 	fake_scd4x.rc[FAKE_SCD4X_FACTORY_RESET] = -EIO;
@@ -352,45 +415,50 @@ ZTEST(air_quality_monitor, test_factory_reset_failure_restarts_measurement)
 	assert_calls(expected, ARRAY_SIZE(expected));
 }
 
-ZTEST(air_quality_monitor, test_factory_reset_stop_failure)
+ZTEST(air_quality_monitor, test_factory_reset_settings_failure)
 {
-	static const enum fake_scd4x_call expected[] = { FAKE_SCD4X_STOP_PERIODIC };
+	static const enum fake_scd4x_call expected[] = {
+		FAKE_SCD4X_FACTORY_RESET,
+		FAKE_SCD4X_ATTR_SET,
+	};
 
-	fake_scd4x.rc[FAKE_SCD4X_STOP_PERIODIC] = -EIO;
-	zassert_equal(air_quality_monitor_factory_reset(), -EIO);
+	fake_scd4x.rc[FAKE_SCD4X_ATTR_SET] = -EIO;
+	zassert_equal(air_quality_monitor_factory_reset(), -EIO,
+		      "failed settings write must be reported");
 	assert_calls(expected, ARRAY_SIZE(expected));
+
+	/* Retried by the next check */
+	forget_calls();
+	zassert_equal(air_quality_monitor_check_air_quality(), -EIO);
+	zassert_equal(fake_scd4x.calls_count, 1);
 }
 
 ZTEST(air_quality_monitor, test_sensor_self_check_success)
 {
-	static const enum fake_scd4x_call expected[] = {
-		FAKE_SCD4X_STOP_PERIODIC,
-		FAKE_SCD4X_SELF_TEST,
-		FAKE_SCD4X_START_PERIODIC,
-	};
+	static const enum fake_scd4x_call expected[] = { FAKE_SCD4X_SELF_TEST };
 
 	zassert_equal(air_quality_monitor_self_test(), 0);
 	assert_calls(expected, ARRAY_SIZE(expected));
+	zassert_equal(air_quality_monitor_check_air_quality(), -EAGAIN, "restarted");
 }
 
 ZTEST(air_quality_monitor, test_sensor_self_check_failure_restarts_measurement)
 {
 	static const enum fake_scd4x_call expected[] = {
-		FAKE_SCD4X_STOP_PERIODIC,
 		FAKE_SCD4X_SELF_TEST,
-		FAKE_SCD4X_START_PERIODIC,
+		SETTINGS_CALLS,
 	};
 
 	fake_scd4x.rc[FAKE_SCD4X_SELF_TEST] = -EIO;
 	zassert_equal(air_quality_monitor_self_test(), -EIO);
 	assert_calls(expected, ARRAY_SIZE(expected));
+	assert_settings(0);
 }
 
-ZTEST(air_quality_monitor, test_sensor_self_check_stop_failure)
+ZTEST(air_quality_monitor, test_sensor_self_check_failure_reported_over_restart)
 {
-	static const enum fake_scd4x_call expected[] = { FAKE_SCD4X_STOP_PERIODIC };
-
-	fake_scd4x.rc[FAKE_SCD4X_STOP_PERIODIC] = -EIO;
-	zassert_equal(air_quality_monitor_self_test(), -EIO);
-	assert_calls(expected, ARRAY_SIZE(expected));
+	fake_scd4x.rc[FAKE_SCD4X_SELF_TEST] = -ENODEV;
+	fake_scd4x.rc[FAKE_SCD4X_ATTR_SET] = -EIO;
+	zassert_equal(air_quality_monitor_self_test(), -ENODEV,
+		      "the command's error, not the restart's");
 }

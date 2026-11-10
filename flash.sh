@@ -10,8 +10,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-MERGED_HEX=build/zephyr/merged.hex
-APP_UPDATE=build/zephyr/app_update.bin
+BUILD_DIR=build
+MERGED_HEX=$BUILD_DIR/merged_zigbee_nrf52840.hex
 JLINK_DEVICE=nRF52840_xxAA
 JLINK_SPEED=4000
 
@@ -38,7 +38,8 @@ usage() {
 # Refuse to flash an outdated build by accident.
 check_fresh() {
     local newer
-    newer=$(find src include configuration patches -type f -newer "$1" 2>/dev/null | head -n 3)
+    newer=$(find src include configuration boards sysbuild sysbuild.conf patches -type f \
+        -newer "$1" 2>/dev/null | head -n 3)
     if [[ -n "$newer" ]]; then
         echo "WARNING: $1 is older than these sources, rebuild first:" >&2
         echo "$newer" | sed 's/^/  /' >&2
@@ -99,6 +100,12 @@ wait_for() {
 }
 
 flash_dfu() {
+    # Sysbuild names the application's build directory after its source
+    # directory, which differs between checkouts, domains.yaml has it.
+    local app
+    app=$(sed -n 's/^default: *//p' "$BUILD_DIR/domains.yaml" 2>/dev/null | tr -d '\r')
+    [[ -n "$app" ]] || { echo "Missing $BUILD_DIR/domains.yaml, build first." >&2; exit 1; }
+    local APP_UPDATE=$BUILD_DIR/$app/zephyr/zephyr.signed.bin
     [[ -f "$APP_UPDATE" ]] || { echo "Missing $APP_UPDATE, build first." >&2; exit 1; }
     command -v dfu-util >/dev/null || { echo "dfu-util not found (apt install dfu-util)." >&2; exit 1; }
     check_fresh "$APP_UPDATE"

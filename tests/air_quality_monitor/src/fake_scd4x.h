@@ -4,26 +4,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Fake SCD4x device for the sensirion,scd4x devicetree node. Implements the
- * sensor API and the sensirion_scd4x_* driver functions.
+/* Fake SCD4x device for the sensirion,scd40 devicetree node. Implements the
+ * sensor API and the scd4x_* functions of Zephyr's SCD4x driver.
  */
 
 #ifndef FAKE_SCD4X_H
 #define FAKE_SCD4X_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <zephyr/drivers/sensor.h>
 
 enum fake_scd4x_call {
-	FAKE_SCD4X_START_PERIODIC,
-	FAKE_SCD4X_STOP_PERIODIC,
-	FAKE_SCD4X_CALIBRATE,
-	FAKE_SCD4X_FACTORY_RESET,
+	FAKE_SCD4X_ATTR_SET,
+	FAKE_SCD4X_FORCED_RECALIBRATION,
 	FAKE_SCD4X_SELF_TEST,
+	FAKE_SCD4X_FACTORY_RESET,
 	FAKE_SCD4X_CALL_COUNT,
 };
 
-#define FAKE_SCD4X_MAX_CALLS 8
+#define FAKE_SCD4X_MAX_CALLS 16
+
+/* Arguments of one sensor_attr_set() call */
+struct fake_scd4x_attr {
+	enum sensor_channel chan;
+	enum sensor_attribute attr;
+	struct sensor_value val;
+};
 
 struct fake_scd4x_state {
 	/* Returned by sensor_sample_fetch() */
@@ -37,15 +44,22 @@ struct fake_scd4x_state {
 	int humidity_rc;
 	int co2_rc;
 
-	/* Returned by the sensirion_scd4x_* functions, by call type */
+	/* Returned by sensor_attr_set() and the scd4x_* functions, by call type */
 	int rc[FAKE_SCD4X_CALL_COUNT];
 
-	/* sensirion_scd4x_* calls in order */
+	/* sensor_attr_set() and scd4x_* calls in order */
 	enum fake_scd4x_call calls[FAKE_SCD4X_MAX_CALLS];
 	size_t calls_count;
 
-	/* If set, every sensirion_scd4x_* call gives `entered` and then waits
-	 * for `release`, so a test can hold a maintenance command in progress.
+	/* Arguments of the sensor_attr_set() calls, in order */
+	struct fake_scd4x_attr attrs[FAKE_SCD4X_MAX_CALLS];
+	size_t attrs_count;
+
+	/* Target of the last scd4x_forced_recalibration() call */
+	uint16_t frc_target;
+
+	/* If set, every call gives `entered` and then waits for `release`,
+	 * so a test can hold a maintenance command in progress.
 	 */
 	struct k_sem *entered;
 	struct k_sem *release;

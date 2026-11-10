@@ -1,0 +1,16 @@
+/*
+ * Copyright (c) 2024 Jan Gnip
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* SCD40 node for the code under test. No driver is built for it
+ * (CONFIG_SCD4X=n in prj.conf), the test defines a fake device instead.
+ */
+&i2c0 {
+	scd40@62 {
+		compatible = "sensirion,scd40";
+		reg = <0x62>;
+		status = "okay";
+	};
+};

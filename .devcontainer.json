@@ -1,6 +1,6 @@
 {
     "name": "Nordic SDK sandbox",
-    "image": "nordicplayground/nrfconnect-sdk:v2.2-branch",
+    "image": "ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.2",
     "settings": {
         "terminal.integrated.shell.linux": "/bin/bash"
     },

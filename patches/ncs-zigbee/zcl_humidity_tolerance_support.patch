@@ -1,7 +1,7 @@
-diff --git a/zboss/production/include/zcl/zb_zcl_rel_humidity_measurement.h b/zboss/production/include/zcl/zb_zcl_rel_humidity_measurement.h
-index e853ce69..48eea913 100644
---- a/zboss/production/include/zcl/zb_zcl_rel_humidity_measurement.h
-+++ b/zboss/production/include/zcl/zb_zcl_rel_humidity_measurement.h
+diff --git a/lib/zboss/include/zcl/zb_zcl_rel_humidity_measurement.h b/lib/zboss/include/zcl/zb_zcl_rel_humidity_measurement.h
+index 5fb4a2f..f7bca77 100644
+--- a/lib/zboss/include/zcl/zb_zcl_rel_humidity_measurement.h
++++ b/lib/zboss/include/zcl/zb_zcl_rel_humidity_measurement.h
 @@ -75,7 +75,7 @@ enum zb_zcl_rel_humidity_measurement_attr_e
     *  the same units and resolution.
     *  @brief Tolerance, ZCL specification revision 7 subsection 4.7.2.1.4 Tolerance Attribute
@@ -24,8 +24,8 @@ index e853ce69..48eea913 100644
  /** @cond internals_doc */
  /*! @internal @name Relative Humidity Measurement cluster internals
      Internal structures for attribute representation in cluster definitions.
-@@ -141,6 +147,14 @@ enum zb_zcl_rel_humidity_measurement_attr_e
-   (void*) data_ptr                                 \
+@@ -144,6 +150,15 @@ enum zb_zcl_rel_humidity_measurement_attr_e
+   (void*) data_ptr                                      \
  }
  
 +#define ZB_SET_ATTR_DESCR_WITH_ZB_ZCL_ATTR_REL_HUMIDITY_MEASUREMENT_TOLERANCE_ID(data_ptr) \
@@ -33,18 +33,22 @@ index e853ce69..48eea913 100644
 +  ZB_ZCL_ATTR_REL_HUMIDITY_MEASUREMENT_TOLERANCE_ID,    \
 +  ZB_ZCL_ATTR_TYPE_U16,                                 \
 +  ZB_ZCL_ATTR_ACCESS_READ_ONLY,                         \
-+  (void*) data_ptr                                 \
++  (ZB_ZCL_NON_MANUFACTURER_SPECIFIC),                   \
++  (void*) data_ptr                                      \
 +}
 +
  #define ZB_ZCL_REL_HUMIDITY_MEASUREMENT_REPORT_ATTR_COUNT 1
  
  /*! @} */ /* Relative Humidity Measurement cluster internals */
-@@ -154,11 +168,12 @@ enum zb_zcl_rel_humidity_measurement_attr_e
+@@ -155,13 +170,15 @@ enum zb_zcl_rel_humidity_measurement_attr_e
+     @param value - pointer to variable to store MeasuredValue attribute
+     @param min_value - pointer to variable to store MinMeasuredValue attribute
      @param max_value - pointer to variable to store MAxMeasuredValue attribute
++    @param tolerance - pointer to variable to store Tolerance attribute
  */
  #define ZB_ZCL_DECLARE_REL_HUMIDITY_MEASUREMENT_ATTRIB_LIST(attr_list,          \
 -    value, min_value, max_value)                                                \
-+    value, min_value, max_value, tolerance)                                                \
++    value, min_value, max_value, tolerance)                                     \
    ZB_ZCL_START_DECLARE_ATTRIB_LIST_CLUSTER_REVISION(attr_list, ZB_ZCL_WATER_CONTENT_MEASUREMENT) \
    ZB_ZCL_SET_ATTR_DESC(ZB_ZCL_ATTR_REL_HUMIDITY_MEASUREMENT_VALUE_ID, (value))          \
    ZB_ZCL_SET_ATTR_DESC(ZB_ZCL_ATTR_REL_HUMIDITY_MEASUREMENT_MIN_VALUE_ID, (min_value))  \

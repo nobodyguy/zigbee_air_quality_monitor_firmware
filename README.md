@@ -1,16 +1,22 @@
 # Zigbee air quality monitor firmware
 Opensource HA compatible air quality monitor with CO2, temperature and humidity measurements.\
-Based on **nRF Connect SDK v2.2.99**.
+Based on **nRF Connect SDK v3.4.2** (LTS) with the
+[Zigbee R23 add-on](https://github.com/nrfconnect/ncs-zigbee) v1.4.0.
 
 ![Board closed](./images/board1.jpg)
 ![Board open](./images/board2.jpg)
 
 ## Usage
 Left button press - Triggers Zigbee network steering or LED indication (if connected to Zigbee network).\
-Left button long press (>1sec) - Factory reset.
+Left button long press (>15 s) - Factory reset.
 
 Right button press - Toggles RGB LED air quality indication.\
-Right button long press (>1sec) - Triggers forced CO2 recalibration of SCD40 sensor.
+Right button long press (>3 s) - Triggers forced CO2 recalibration of SCD40 sensor, to 400 ppm.
+Keep the device in fresh outdoor air for at least 3 minutes before.
+
+The SCD40 settings (altitude, temperature offset, automatic self calibration, recalibration
+reference) are Kconfig options in `src/Kconfig.scd4x`, e.g.
+`./build.sh -- -DCONFIG_AIR_MONITOR_SCD4X_ALTITUDE=450`.
 
 RGB LED colors (indication is off after boot, toggle it with the right button):\
 Green - CO2 below 1000 ppm.\
@@ -64,7 +70,8 @@ It reads the NCS version from `west.yml` and puts into `<ncs-dir>`:
   downloaded unless it's on PATH
 - `toolchains/` - the NCS toolchain (shared with nRF Connect for VS Code, if installed)
 - `workspaces/air-quality-monitor/` - the west workspace with this repo linked as
-  `project/`, with only the modules from `west.yml` (about 600 MB for NCS v2.2.0)
+  `project/`, with only the modules from `west.yml` (about 1.3 GB for NCS v3.4.2,
+  the toolchain another 3.2 GB)
 
 and writes `ncs_env.local.sh` (not in git), which `ncs_env.sh` and so `build.sh` use.
 Nothing is added to PATH or the registry. After changing the NCS version in `west.yml`,
@@ -81,14 +88,24 @@ e.g. when building from nRF Connect for VS Code, which doesn't use `build.sh`: r
 before the first build and after `west update`. Applied patches are skipped, and when
 a patch in this repo has changed, the older applied version is replaced by the current one.
 
-The build produces:
-- `build/zephyr/merged.hex` - MCUboot bootloader + signed application, for flashing over SWD
-- `build/zephyr/app_update.bin` - signed application, for firmware updates over USB
+The build is a sysbuild build of two images, MCUboot (`sysbuild/mcuboot.conf`) and the
+application, and produces:
+- `build/merged_zigbee_nrf52840.hex` - MCUboot bootloader + signed application, for flashing over SWD
+- `build/<app>/zephyr/zephyr.signed.bin` - signed application, for firmware updates over USB.
+  `<app>` is the name of this repo's directory, `project` in the devcontainer.
+  `build.sh` prints the path.
 
-> The MCUboot module was added to `west.yml`; run `west update` after pulling this change.
+The flash layout is in `boards/zigbee/zigbee.dts` (devicetree partitions, Partition Manager is
+deprecated since NCS v3.3).
+
+> Migrating from the NCS v2.2 firmware: run `./setup_env.sh` again, or set up the west
+> workspace again in the new devcontainer (`ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.2`).
+> The flash layout, the bootloader and the signing key stay the same, so devices running the
+> v2.2 firmware can be updated over USB DFU and keep their Zigbee network (ZBOSS migrates its
+> NVRAM data on the first start).
 
 ## Tests
-Unit tests (Zephyr ztest) live in `tests/` and run on `native_posix` with twister.
+Unit tests (Zephyr ztest) live in `tests/` and run on `native_sim` with twister.
 They cover the CO2 fault tracking and LED color thresholds, the Concentration
 Measurement cluster value checks, the sensor to ZCL attribute conversion, the
 RGB LED state machine and its `led` shell commands. ZBOSS, the SCD4x and the LED strip are replaced by fakes,
@@ -103,14 +120,16 @@ From the host, with the container running:
 docker exec <container> /workdir/project/tests/run_tests.sh
 ```
 Extra arguments go to twister, e.g. `--inline-logs` to print the log of a failing test.
-Results are written to `/tmp/twister-out` inside the container.
+Results are written to `/tmp/twister-out` inside the container. `native_sim` needs Linux, so
+on Windows run them in the container.
 
 > Twister derives test names by stripping every `test_` from the function name,
 > so don't use `test_` anywhere but as the prefix (e.g. `test_self_test_x` breaks the report).
 
 ## Flashing
 The first flash (which installs the MCUboot bootloader) has to be done over SWD:\
-`west flash --runner blackmagicprobe --elf-file build/zephyr/merged.hex`
+`west flash --runner blackmagicprobe --domain mcuboot --elf-file build/merged_zigbee_nrf52840.hex`
+(the merged file has both images, so flashing it from one domain is enough)
 
 Zigbee network data is kept, so a paired device stays paired.
 
@@ -128,7 +147,7 @@ With the device running and connected over USB:
 ```
 or directly with dfu-util:
 ```bash
-dfu-util -d '2fe3:*,2fe3:53a1' -a 1 -D build/zephyr/app_update.bin
+dfu-util -d '2fe3:*,2fe3:53a1' -a 1 -D build/<app>/zephyr/zephyr.signed.bin
 ```
 dfu-util switches the device into DFU mode and downloads the image. The device then
 reboots and the bootloader installs the new firmware, which takes about 40 seconds.
@@ -150,17 +169,22 @@ Notes:
   `SUBSYSTEM=="usb", ATTR{idVendor}=="2fe3", MODE="0666"`
 - Images are signed with MCUboot's default development key
   (`bootloader/mcuboot/root-ec-p256.pem`). To use your own, set
-  `CONFIG_BOOT_SIGNATURE_KEY_FILE` in `configuration/zigbee/child_image/mcuboot.conf`.
+  `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE` in `sysbuild.conf`.
   Devices must then be re-flashed over SWD once.
+- The firmware uses Zephyr's legacy USB device stack, which is deprecated (the build prints
+  deprecation warnings). It is still part of the NCS v3.4 LTS, and MCUboot's USB DFU mode
+  depends on it.
 
 ## Debugging
-Flash `merged.hex` from the same build first (see Flashing). The bootloader checks the
-application signature, and the plain `zephyr.elf` doesn't contain it.
+Flash `merged_zigbee_nrf52840.hex` from the same build first (see Flashing). The bootloader
+checks the application signature, and the plain `zephyr.elf` doesn't contain it.
 
 GDB:\
 `west debug --runner blackmagicprobe`
 
-Or you can use this `./.vscode/launch.json` config for Cortex-Debug extension:
+Or you can use this `./.vscode/launch.json` config for Cortex-Debug extension. Replace
+`<zephyr-sdk>` with the Zephyr SDK of the toolchain (`echo $ZEPHYR_SDK_INSTALL_DIR` in a
+shell that sourced `ncs_env.sh`) and `<app>` as in Building:
 ```json
 {
     "version": "0.2.0",
@@ -172,14 +196,14 @@ Or you can use this `./.vscode/launch.json` config for Cortex-Debug extension:
             "type": "cortex-debug",
             "servertype": "bmp",
             "BMPGDBSerialPort": "/dev/ttyACM0",
-            "armToolchainPath": "${workspaceFolder}/../zephyr-sdk/arm-zephyr-eabi/bin",
-            "gdbPath": "${workspaceFolder}/../zephyr-sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb",
+            "armToolchainPath": "<zephyr-sdk>/gnu/arm-zephyr-eabi/bin",
+            "gdbPath": "<zephyr-sdk>/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb",
             "interface": "swd",
             "runToEntryPoint": "main",
             "showDevDebugOutput": "raw",
-            "executable": "${workspaceFolder}/build/zephyr/zephyr.elf",
+            "executable": "${workspaceFolder}/build/<app>/zephyr/zephyr.elf",
             "preLaunchCommands": [
-                "add-symbol-file ${workspaceFolder}/build/zephyr/zephyr.elf"
+                "add-symbol-file ${workspaceFolder}/build/<app>/zephyr/zephyr.elf"
               ]
         },
     ]

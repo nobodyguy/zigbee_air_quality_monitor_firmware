@@ -17,13 +17,15 @@ Already done as part of the MCUboot / USB DFU work:
 
 | Piece | Where | Relevance to OTA |
 |---|---|---|
-| MCUboot bootloader, swap-using-move | `configuration/zigbee/child_image/mcuboot.conf` | Swaps a downloaded image in and rolls back if it isn't confirmed |
-| Static partition layout | `configuration/zigbee/pm_static.yml` | `mcuboot_secondary` (460 KB) is the slot Zigbee OTA downloads into, the same slot USB DFU uses. USB DFU and Zigbee OTA can coexist |
+| MCUboot bootloader, swap-using-move | `sysbuild.conf`, `sysbuild/mcuboot.conf` | Swaps a downloaded image in and rolls back if it isn't confirmed |
+| Static partition layout | `boards/zigbee/zigbee.dts` | `slot1_partition` (460 KB) is the slot Zigbee OTA downloads into, the same slot USB DFU uses. USB DFU and Zigbee OTA can coexist |
 | Image confirmation | `confirm_running_image()` in `src/main.c` | Required for a safe OTA. See the caveat in section 5.3 about when it's called |
-| NCS v2.2.0 | `west.yml` | Ships the `zigbee_fota` library (ZCL OTA Upgrade client on top of `dfu_target` / MCUboot) |
+| NCS v3.4.2 + Zigbee R23 add-on v1.4.0 | `west.yml` | The add-on ships the `zigbee_fota` library (ZCL OTA Upgrade client on top of `dfu_target` / MCUboot) |
 
-Reference implementation: the NCS `light_switch` sample with `overlay-fota.conf`
-(`nrf/samples/zigbee/light_switch`).
+Reference implementation: the add-on's `light_switch` sample with `prj_fota.conf`
+(`ncs-zigbee/samples/light_switch`, built with `FILE_SUFFIX=fota`). On the
+nRF52840 DK it puts the secondary slot in external flash, this board keeps it
+in internal flash.
 
 ---
 
@@ -41,11 +43,11 @@ CONFIG_ZIGBEE_FOTA_ENDPOINT=2               # must not collide with endpoint 1
 
 # OTA file version is derived from this. Bump it on EVERY release,
 # because Z2M only offers images with a higher file version.
-CONFIG_MCUBOOT_IMAGE_VERSION="1.1.0+0"
+CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION="1.1.0+0"
 ```
 
-Check the exact symbol names and defaults against NCS v2.2.0
-(`nrf/subsys/zigbee/lib/zigbee_fota/Kconfig`) during implementation.
+Check the exact symbol names and defaults against the add-on
+(`ncs-zigbee/subsys/lib/zigbee_fota/Kconfig`) during implementation.
 
 ### 2.2 Code (`src/main.c`)
 
@@ -65,15 +67,17 @@ Estimated size: about 30 lines of glue plus the endpoint declaration.
 
 ### 2.3 Build output
 
-With FOTA enabled, the build writes a `*.zigbee` file to `build/zephyr/`. This
-is the signed `app_update.bin` wrapped in a Zigbee OTA header, and it's the file
-Z2M serves to the device.
+With FOTA enabled, the build writes a `*.zigbee` file to `build/` (the add-on's
+sysbuild step, `ncs-zigbee/sysbuild/CMakeLists.txt`). This is the signed
+application (`zephyr.signed.bin`, with `CONFIG_ZIGBEE_FOTA_GENERATE_LEGACY_IMAGE_TYPE`)
+wrapped in a Zigbee OTA header, and it's the file Z2M serves to the device.
 
 ### 2.4 Size check
 
 The application (ZBOSS + USB + sensors + FOTA + `dfu_target`) must fit in the
-primary/secondary slot, about **456 KB** max (see `pm_static.yml`). After the
-first FOTA build, compare `build/zephyr/app_update.bin` against that limit.
+primary/secondary slot, about **456 KB** max (see `boards/zigbee/zigbee.dts`).
+Without FOTA, the NCS v3.4.2 build is about 358 KB. After the first FOTA build,
+compare `build/<app>/zephyr/zephyr.signed.bin` against that limit.
 
 ---
 
@@ -148,20 +152,20 @@ On a version tag:
 
 1. Run `west build` (with the private signing key from a GitHub secret, see 4.3).
 2. Read `fileVersion` from the OTA header, and compute `fileSize` and `sha512`.
-3. Create the release and upload the `.zigbee` file (plus `app_update.bin` and
-   the merged hex for USB DFU / SWD users).
+3. Create the release and upload the `.zigbee` file (plus `zephyr.signed.bin`
+   and `merged_zigbee_nrf52840.hex` for USB DFU / SWD users).
 4. Add the new entry to `ota/index.json` and commit it.
 
 This avoids hand edits where mistakes happen (wrong hash, version not bumped).
 
 ### 4.3 Signing key: must be fixed before the first public release
 
-`child_image/mcuboot.conf` doesn't set `CONFIG_BOOT_SIGNATURE_KEY_FILE`, so
+`sysbuild.conf` doesn't set `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE`, so
 images are signed with **MCUboot's default development key, whose private half
 is public**. Anyone could build an image the bootloader accepts.
 
 - Generate a project key: `imgtool keygen -k <key>.pem -t ecdsa-p256`.
-- Set `CONFIG_BOOT_SIGNATURE_KEY_FILE` in `child_image/mcuboot.conf`, without
+- Set `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE` in `sysbuild.conf`, without
   committing the private key. Add it to `.gitignore` and pass it to CI as a
   secret.
 - Store a backup of the key somewhere safe. If it's lost, no further updates can
@@ -225,8 +229,8 @@ placeholder or someone else's code. Consequences:
 
 ### 5.5 Versioning
 
-- Bump `CONFIG_MCUBOOT_IMAGE_VERSION` on every release, or Z2M won't offer the
-  update.
+- Bump `CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION` on every release, or Z2M won't
+  offer the update.
 - Consider keeping the Basic cluster `sw_build_id` / `date_code` in step with
   it, so Z2M shows the running version.
 

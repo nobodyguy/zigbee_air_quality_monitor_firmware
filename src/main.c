@@ -620,7 +620,7 @@ void main_usb_init()
 	}
 }
 
-void main(void)
+int main(void)
 {
 	watchdog_init();
 
@@ -656,4 +656,6 @@ void main(void)
 
 	/* Start Zigbee stack */
 	zigbee_enable();
+
+	return 0;
 }

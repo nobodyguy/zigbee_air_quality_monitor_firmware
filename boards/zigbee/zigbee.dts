@@ -75,6 +75,11 @@
 
 };
 
+&uicr {
+	/* P0.09 and P0.10 are the buttons */
+	nfct-pins-as-gpios;
+};
+
 &adc {/* ADC */
 	status = "okay";
 };
@@ -140,40 +145,61 @@
 
 &flash0 {
 	/*
-	 * For more information, see:
-	 * http: //docs.zephyrproject.org/latest/guides/dts/index.html#flash-partitions
+	 * Partition layout (1 MB flash) for MCUboot + USB DFU, used by both
+	 * MCUboot and the application.
+	 *
+	 * Keep this layout stable between releases: devices run an MCUboot
+	 * built for it, a DFU image built against a different layout will not
+	 * boot. It is the same as the pm_static.yml of the NCS v2.2 firmware.
+	 *
+	 * zboss_nvram / zboss_product_config keep the exact addresses used by
+	 * the firmware without a bootloader, so devices migrated to this
+	 * layout keep their Zigbee network data.
+	 *
+	 * MCUboot uses the swap-using-move upgrade strategy (no scratch
+	 * partition), which needs the primary slot to be one flash sector
+	 * (4 KB) larger than the secondary slot. The maximum application image
+	 * size is therefore ~456 KB.
+	 *
+	 * 0x00000 - 0x0FFFF  boot_partition         64 KB MCUboot (includes the USB stack)
+	 * 0x10000 - 0x83FFF  slot0_partition       464 KB image header + application
+	 * 0x84000 - 0xF6FFF  slot1_partition       460 KB DFU download slot
+	 * 0xF7000 - 0xFEFFF  zboss_nvram            32 KB
+	 * 0xFF000 - 0xFFFFF  zboss_product_config    4 KB
 	 */
 	partitions {
-		compatible = "fixed-partitions";
+		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
 
 		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
 			label = "mcuboot";
-			reg = <0x000000000 0x0000C000>;
+			reg = <0x00000000 0x00010000>;
 		};
-		slot0_partition: partition@c000 {
+
+		slot0_partition: partition@10000 {
+			compatible = "zephyr,mapped-partition";
 			label = "image-0";
-			reg = <0x0000C000 0x00067000>;
+			reg = <0x00010000 0x00074000>;
 		};
-		slot1_partition: partition@73000 {
+
+		slot1_partition: partition@84000 {
+			compatible = "zephyr,mapped-partition";
 			label = "image-1";
-			reg = <0x00073000 0x00067000>;
-		};
-		scratch_partition: partition@da000 {
-			label = "image-scratch";
-			reg = <0x000da000 0x0001e000>;
+			reg = <0x00084000 0x00073000>;
 		};
 
-		/*
-		 * The flash starting at 0x000f8000 and ending at
-		 * 0x000fffff is reserved for use by the application.
-		 */
+		zboss_nvram: partition@f7000 {
+			compatible = "zephyr,mapped-partition";
+			label = "zboss-nvram";
+			reg = <0x000f7000 0x00008000>;
+		};
 
-		/* Storage partition will be used by FCB/NFFS/NVS if enabled. */
-		storage_partition: partition@f8000 {
-			label = "storage";
-			reg = <0x000f8000 0x00008000>;
+		zboss_product_config: partition@ff000 {
+			compatible = "zephyr,mapped-partition";
+			label = "zboss-product-config";
+			reg = <0x000ff000 0x00001000>;
 		};
 	};
 };

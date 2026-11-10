@@ -6,7 +6,8 @@
 
 /* Minimal stand-in for the ZBOSS API, covering only what the application
  * sources under test use. Types, signatures and constant values mirror
- * nrfxlib/zboss/production/include (NCS v2.2). The real ZBOSS library isn't
+ * lib/zboss/include of the Zigbee R23 add-on (ncs-zigbee v1.4.0). The real
+ * ZBOSS library isn't
  * available on native_posix, the functions are provided by zboss_fake.c.
  */
 
@@ -60,14 +61,17 @@ typedef struct zb_zcl_attr_s {
 	zb_uint16_t id;
 	zb_uint8_t type;
 	zb_uint8_t access;
+	zb_uint16_t manuf_code;
 	void *data_p;
 } zb_zcl_attr_t;
+
+#define ZB_ZCL_NON_MANUFACTURER_SPECIFIC 0xFFFFU
 
 typedef zb_bool_t (*zb_zcl_cluster_handler_t)(zb_uint8_t param);
 typedef zb_ret_t (*zb_zcl_cluster_check_value_t)(zb_uint16_t attr_id, zb_uint8_t endpoint,
 						 zb_uint8_t *value);
 typedef void (*zb_zcl_cluster_write_attr_hook_t)(zb_uint8_t endpoint, zb_uint16_t attr_id,
-						 zb_uint8_t *new_value);
+						 zb_uint8_t *new_value, zb_uint16_t manuf_code);
 
 typedef struct zb_zcl_identify_attrs_s {
 	zb_uint16_t identify_time;

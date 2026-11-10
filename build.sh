@@ -14,7 +14,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-IMAGE=nordicplayground/nrfconnect-sdk:v2.2-branch
+IMAGE=ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.4.2
 # Where the devcontainer mounts this repo (.devcontainer.json)
 CONTAINER_PROJECT=/workdir/project
 
@@ -41,9 +41,12 @@ fi
 BUILD_DIR="${BUILD_DIR:-build}"
 
 west apply-patches
-west build -b zigbee -d "$BUILD_DIR" -p "$pristine" "$@"
+west build -b zigbee -d "$BUILD_DIR" -p "$pristine" --sysbuild "$@"
 
+# Sysbuild names the application's build directory after the source directory
+app=$(sed -n 's/^default: *//p' "$BUILD_DIR/domains.yaml" | tr -d '\r')
 echo
 echo "Built:"
-echo "  $BUILD_DIR/zephyr/merged.hex      MCUboot + application, ./flash.sh swd"
-echo "  $BUILD_DIR/zephyr/app_update.bin  application update, ./flash.sh dfu"
+echo "  $BUILD_DIR/merged_zigbee_nrf52840.hex  MCUboot + application, ./flash.sh swd"
+echo "  $BUILD_DIR/$app/zephyr/zephyr.signed.bin"
+echo "      application update, ./flash.sh dfu"

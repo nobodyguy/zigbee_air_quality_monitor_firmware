@@ -1,11 +1,12 @@
-identifier: zigbee
+identifier: zigbee/nrf52840
 name: zigbee
 type: mcu
 arch: arm
+ram: 256
+flash: 1024
 toolchain:
-    - zephyr
-    - gnuarmemb
-    - xtools
+  - zephyr
+  - gnuarmemb
 supported:
   - adc
   - i2c

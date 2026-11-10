@@ -2,21 +2,23 @@ manifest:
   projects:
     - name: nrf
       url: https://github.com/nrfconnect/sdk-nrf.git
-      revision: refs/tags/v2.2.0
+      revision: refs/tags/v3.4.2
       import:
         # By using name-allowlist we can clone only the modules that are
         # strictly needed by the application.
         name-allowlist:
-          - cmsis      # required by the ARM port
-          - hal_nordic # required by the our board (Nordic based)
+          - cmsis_6           # required by the ARM port
+          - hal_nordic        # required by the our board (Nordic based)
           - zephyr
           - nrfxlib
-          - soc-hwmv1
-          - mcuboot    # bootloader with USB DFU support
-    - name: sensirion_drivers
-      path: modules/sensirion_drivers
-      url: https://github.com/nobodyguy/sensirion_zephyr_drivers.git
-      revision: fa90e78194aa330e8f8fa5ce3716fc5a87c4c2aa
+          - mcuboot           # bootloader with USB DFU support
+          - mbedtls           # PSA crypto (nrf_security), used by Zigbee
+          - oberon-psa-crypto # and MCUboot
+    # Zigbee (ZBOSS R23) isn't part of NCS any more, it's an add-on now.
+    # v1.4.0 is made for NCS v3.4.0, the v3.4.x patch releases keep the API.
+    - name: ncs-zigbee
+      url: https://github.com/nrfconnect/ncs-zigbee.git
+      revision: refs/tags/v1.4.0
   self:
     path: project
     west-commands: scripts/west-commands.yml

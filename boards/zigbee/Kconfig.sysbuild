@@ -1,0 +1,7 @@
+# Copyright (c) 2024 Jan Gnip
+# SPDX-License-Identifier: Apache-2.0
+
+# The flash layout is in zigbee.dts. Partition Manager is deprecated in
+# NCS 3.3 and later and would override it.
+config PARTITION_MANAGER
+	default n

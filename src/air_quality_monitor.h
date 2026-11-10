@@ -191,6 +191,9 @@ struct zb_device_ctx
 /**
  * @brief Initializes HW sensor used for performing measurements.
  *
+ * Writes the SCD4x settings from Kconfig (src/Kconfig.scd4x), which
+ * restarts periodic measurement. Takes ~1.5 s.
+ *
  * @note Has to be called before other functions can be used.
  *
  * @return void
@@ -212,7 +215,9 @@ void air_quality_monitor_init(void);
  *                 sample isn't ready yet. Not a sensor fault, try again
  *                 later.
  * @return Other negative error code if the sensor read failed, or periodic
- *         measurement couldn't be restarted.
+ *         measurement couldn't be restarted. A restart blocks for up to
+ *         ~1.5 s, it only happens after a failed maintenance command or a
+ *         sensor that failed at boot.
  */
 int air_quality_monitor_check_air_quality(void);
 
@@ -239,13 +244,15 @@ int air_quality_monitor_update_co2(double* co2);
 
 /* The maintenance commands below wait until the sensor is free and block
  * for up to ~10 s, so they must not be called from the ZBOSS thread. They
- * stop periodic measurement and always try to restart it once stopped. A
- * failed restart is returned when the command itself succeeded, and the
- * next air_quality_monitor_check_air_quality() retries it.
+ * stop periodic measurement and always restart it. If the command fails,
+ * its error is returned. A failed restart is returned when the command
+ * itself succeeded, and the next air_quality_monitor_check_air_quality()
+ * retries it.
  */
 
 /**
- * @brief Triggers forced CO2 recalibration of the SCD4X sensor
+ * @brief Triggers forced CO2 recalibration of the SCD4X sensor, to
+ *        CONFIG_AIR_MONITOR_SCD4X_CALIBRATION_PPM.
  *
  * @return 0 if success, error code if failure.
  */
@@ -253,7 +260,8 @@ int air_quality_monitor_calibrate(void);
 
 /**
  * @brief Performs a factory reset of the SCD4X sensor, erasing all user
- *        settings stored in EEPROM and restoring factory defaults.
+ *        settings stored in EEPROM and restoring factory defaults, then
+ *        writes the settings from Kconfig again.
  *
  * @return 0 if success, error code if failure.
  */

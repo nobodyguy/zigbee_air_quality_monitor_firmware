@@ -1,0 +1,38 @@
+# Copyright (c) 2024 Jan Gnip
+# SPDX-License-Identifier: Apache-2.0
+#
+# SCD4x settings, written to the sensor at boot by air_quality_monitor.c.
+# The sensor keeps them in RAM, so they are applied again after every power
+# up and after a sensor factory reset.
+
+config AIR_MONITOR_SCD4X_ALTITUDE
+	int "SCD4x altitude in meters above sea level"
+	range 0 3000
+	default 290
+	help
+	  The sensor uses it to compensate CO2 readings for the ambient pressure.
+
+config AIR_MONITOR_SCD4X_TEMPERATURE_OFFSET
+	int "SCD4x temperature offset in degrees Celsius"
+	range 0 20
+	default 6
+	help
+	  Subtracted from the measured temperature, to compensate for the heat
+	  of the board inside the enclosure. Humidity is corrected with it too.
+
+config AIR_MONITOR_SCD4X_AUTO_CALIBRATION
+	bool "SCD4x automatic self calibration"
+	help
+	  The sensor then takes the lowest CO2 concentration seen during the last
+	  week as 400 ppm. Only enable it if the device gets fresh air at least
+	  once a week, otherwise readings drift. Without it, calibrate the sensor
+	  with a long press of the user button.
+
+config AIR_MONITOR_SCD4X_CALIBRATION_PPM
+	int "SCD4x forced recalibration reference in ppm"
+	range 400 2000
+	default 400
+	help
+	  CO2 concentration around the sensor while the forced recalibration
+	  (long press of the user button) runs. The default is fresh outdoor air.
+	  The sensor must measure in this air for at least 3 minutes before.

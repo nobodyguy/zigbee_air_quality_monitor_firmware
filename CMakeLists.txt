@@ -7,9 +7,7 @@
 
 cmake_minimum_required(VERSION 3.20.0)
 
-if ("${BOARD}" STREQUAL "zigbee")
-  set(BOARD_ROOT ${CMAKE_CURRENT_LIST_DIR})
-endif()
+# The zigbee board in boards/ is found through zephyr/module.yml.
 
 if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/configuration/${BOARD}")
   message(FATAL_ERROR
@@ -21,7 +19,7 @@ endif()
 ################################################################################
 
 # The application uses the configuration/<board> scheme for configuration files.
-set(APPLICATION_CONFIG_DIR "configuration/\${BOARD}")
+set(APPLICATION_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/configuration/\${BOARD}")
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(ZigbeeAirQualityMonitor)

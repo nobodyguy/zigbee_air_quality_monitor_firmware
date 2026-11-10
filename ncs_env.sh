@@ -2,8 +2,8 @@
 # in shells that don't have them on PATH yet, e.g. `docker exec` or Git Bash.
 #
 # Uses ncs_env.local.sh, written by setup_env.sh (not in git), if there is one.
-# Otherwise the nordicplayground/nrfconnect-sdk:v2.2-branch container, with
-# the overrides NCS_TOOLCHAIN (toolchain dir) and WORKSPACE (west workspace).
+# Otherwise the ghcr.io/nrfconnect/sdk-nrf-toolchain container (the
+# devcontainer), with the override WORKSPACE (west workspace, /workdir).
 
 _ncs_repo="$(dirname "${BASH_SOURCE[0]}")"
 
@@ -32,17 +32,12 @@ if [ -f "$_ncs_repo/ncs_env.local.sh" ]; then
 	unset -f ncs_toolchain_env
 	unset _ncs_manifest
 else
-	NCS_TOOLCHAIN="${NCS_TOOLCHAIN:-/root/ncs/toolchains/v2.2.0}"
 	WORKSPACE="${WORKSPACE:-/workdir}"
 
-	# NCS toolchain environment, as listed in $NCS_TOOLCHAIN/environment.json
-	if [ -d "$NCS_TOOLCHAIN" ]; then
-		export PATH="$NCS_TOOLCHAIN/bin:$NCS_TOOLCHAIN/usr/bin:$NCS_TOOLCHAIN/usr/local/bin:$NCS_TOOLCHAIN/opt/bin:$NCS_TOOLCHAIN/opt/zephyr-sdk/arm-zephyr-eabi/bin:$PATH"
-		export LD_LIBRARY_PATH="$NCS_TOOLCHAIN/lib:$NCS_TOOLCHAIN/lib/x86_64-linux-gnu:$NCS_TOOLCHAIN/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-		export PYTHONHOME="$NCS_TOOLCHAIN/usr/local"
-		export PYTHONPATH="$NCS_TOOLCHAIN/usr/local/lib/python3.8/site-packages"
-		export GIT_EXEC_PATH="$NCS_TOOLCHAIN/usr/local/libexec/git-core"
-		export ZEPHYR_SDK_INSTALL_DIR="$NCS_TOOLCHAIN/opt/zephyr-sdk"
+	# The image's toolchain environment. Its bash sets it up by itself
+	# (BASH_ENV), this covers other shells. Same check as the image does.
+	if [ -z "${ZEPHYR_SDK_INSTALL_DIR:-}" ] && [ -f /opt/toolchain-env.sh ]; then
+		. /opt/toolchain-env.sh
 	fi
 fi
 unset _ncs_repo

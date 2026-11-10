@@ -20,6 +20,8 @@ config FIRST_AIR_MONITOR_CHECK_DELAY_SECONDS
 	int
 	default 5
 
+rsource "src/Kconfig.scd4x"
+
 source "Kconfig.zephyr"
 
 module = ZIGBEE_AIR_QUALITY_MONITOR

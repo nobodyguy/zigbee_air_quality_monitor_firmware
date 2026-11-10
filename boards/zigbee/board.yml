@@ -1,0 +1,5 @@
+board:
+  name: zigbee
+  full_name: Zigbee air quality monitor
+  socs:
+    - name: nrf52840

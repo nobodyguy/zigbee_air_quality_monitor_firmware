@@ -10,17 +10,17 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/sensor.h>
-#include <sensor/scd4x/scd4x.h>
+#include <zephyr/drivers/sensor/scd4x.h>
 
 #include "air_quality_monitor.h"
 
 LOG_MODULE_DECLARE(app, CONFIG_ZIGBEE_AIR_QUALITY_MONITOR_LOG_LEVEL);
 
-#if !DT_HAS_COMPAT_STATUS_OKAY(sensirion_scd4x)
-#error "No sensirion,scd4x compatible node found in the device tree"
+#if !DT_HAS_COMPAT_STATUS_OKAY(sensirion_scd40)
+#error "No sensirion,scd40 compatible node found in the device tree"
 #endif
 
-static const struct device *scd = DEVICE_DT_GET_ANY(sensirion_scd4x);
+static const struct device *scd = DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(sensirion_scd40));
 
 /* Serializes SCD4x access between the ZBOSS thread (periodic reads), the
  * system workqueue (calibration button) and the shell (maintenance
@@ -38,20 +38,48 @@ static K_MUTEX_DEFINE(scd_lock);
 
 /* Periodic measurement state, protected by scd_lock.
  *
- * The driver's sample fetch polls the data ready flag in a loop without a
- * timeout. While periodic measurement is stopped, or restarted and its
- * first sample isn't ready yet, a fetch would block the calling thread
- * until a sample arrives, or forever if it never does.
+ * The driver has no start and stop functions. Each of its maintenance
+ * commands and attribute writes stops periodic measurement, runs and starts
+ * measurement again, unless it fails half way. While measurement is
+ * stopped, or restarted and its first sample isn't ready yet, a sample fetch
+ * succeeds without reading anything, the channels keep their last values
+ * (all zeros before the first sample after boot).
  */
 static bool measuring;
 static int64_t first_sample_at;
 
-static int start_measurement_locked(void)
+static int set_attr_locked(enum sensor_attribute_scd4x attr, int32_t value, const char *name)
 {
-	int err = sensirion_scd4x_start_periodic_measurement(scd);
+	struct sensor_value val = { .val1 = value };
+	int err = sensor_attr_set(scd, SENSOR_CHAN_ALL, (enum sensor_attribute)attr, &val);
 
 	if (err) {
-		LOG_ERR("Failed to start periodic measurement: %d", err);
+		LOG_ERR("Failed to set SCD4X %s: %d", name, err);
+	}
+
+	return err;
+}
+
+/* Write the settings from Kconfig, which also (re)starts periodic
+ * measurement. Takes ~0.5 s per setting, for stopping the measurement.
+ */
+static int apply_settings_locked(void)
+{
+	int err = set_attr_locked(SENSOR_ATTR_SCD4X_TEMPERATURE_OFFSET,
+				  CONFIG_AIR_MONITOR_SCD4X_TEMPERATURE_OFFSET, "temperature offset");
+
+	if (!err) {
+		err = set_attr_locked(SENSOR_ATTR_SCD4X_SENSOR_ALTITUDE,
+				      CONFIG_AIR_MONITOR_SCD4X_ALTITUDE, "altitude");
+	}
+	if (!err) {
+		err = set_attr_locked(SENSOR_ATTR_SCD4X_AUTOMATIC_CALIB_ENABLE,
+				      IS_ENABLED(CONFIG_AIR_MONITOR_SCD4X_AUTO_CALIBRATION),
+				      "automatic self calibration");
+	}
+
+	if (err) {
+		/* Stopped half way, most likely */
 		measuring = false;
 	} else {
 		measuring = true;
@@ -61,15 +89,22 @@ static int start_measurement_locked(void)
 	return err;
 }
 
-static int stop_measurement_locked(void)
+/* After a maintenance command: the driver restarted measurement if the
+ * command succeeded. Otherwise restart it here, the settings are written
+ * again for that.
+ */
+static int command_done_locked(int err)
 {
-	int err = sensirion_scd4x_stop_periodic_measurement(scd);
+	if (!err) {
+		measuring = true;
+		first_sample_at = k_uptime_get() + SCD4X_FIRST_SAMPLE_MSEC;
+		return 0;
+	}
 
-	if (err) {
-		/* State unknown, most likely still measuring */
-		LOG_ERR("Failed to stop periodic measurement: %d", err);
-	} else {
-		measuring = false;
+	int restart_err = apply_settings_locked();
+
+	if (restart_err) {
+		LOG_ERR("Failed to restart periodic measurement: %d", restart_err);
 	}
 
 	return err;
@@ -77,16 +112,21 @@ static int stop_measurement_locked(void)
 
 void air_quality_monitor_init(void)
 {
-	if (scd == NULL || device_is_ready(scd) == false) {
+	if (!device_is_ready(scd)) {
 		LOG_ERR("Failed to initialize SCD4X device");
 	}
 
-	/* The driver starts periodic measurement in its init. The first
-	 * sample after boot is covered by the initial check delay.
+	/* The driver starts periodic measurement in its init, but the sensor
+	 * keeps its settings in RAM only. A failure here is retried by the
+	 * next air quality check.
 	 */
 	k_mutex_lock(&scd_lock, K_FOREVER);
-	measuring = true;
-	first_sample_at = 0;
+	if (apply_settings_locked() == 0) {
+		LOG_INF("SCD4X temperature offset %d °C, altitude %d m, automatic calibration %s",
+			CONFIG_AIR_MONITOR_SCD4X_TEMPERATURE_OFFSET,
+			CONFIG_AIR_MONITOR_SCD4X_ALTITUDE,
+			IS_ENABLED(CONFIG_AIR_MONITOR_SCD4X_AUTO_CALIBRATION) ? "on" : "off");
+	}
 	k_mutex_unlock(&scd_lock);
 }
 
@@ -100,10 +140,12 @@ int air_quality_monitor_check_air_quality(void)
 	}
 
 	if (!measuring) {
-		/* A maintenance command couldn't restart measurement. Retry
-		 * here, a failure counts as a failed reading.
+		/* Measurement couldn't be (re)started at boot or after a
+		 * maintenance command. Retry here, a failure counts as a
+		 * failed reading. Blocks for up to ~1.5 s, this only happens
+		 * after something went wrong.
 		 */
-		int err = start_measurement_locked();
+		int err = apply_settings_locked();
 
 		k_mutex_unlock(&scd_lock);
 		return err ? err : -EAGAIN;
@@ -230,20 +272,18 @@ int air_quality_monitor_update_co2(double* co2)
 
 static int calibrate_locked(void)
 {
-	int err = stop_measurement_locked();
+	uint16_t correction;
+	int err = scd4x_forced_recalibration(scd, CONFIG_AIR_MONITOR_SCD4X_CALIBRATION_PPM,
+					     &correction);
 
-	if (err) {
-		return err;
-	}
-
-	err = sensirion_scd4x_calibrate(scd);
 	if (err) {
 		LOG_ERR("Forced recalibration failed: %d", err);
+	} else {
+		LOG_INF("Forced recalibration to %d ppm done, correction %d ppm",
+			CONFIG_AIR_MONITOR_SCD4X_CALIBRATION_PPM, (int16_t)correction);
 	}
 
-	int start_err = start_measurement_locked();
-
-	return err ? err : start_err;
+	return command_done_locked(err);
 }
 
 int air_quality_monitor_calibrate(void)
@@ -257,22 +297,17 @@ int air_quality_monitor_calibrate(void)
 
 static int factory_reset_locked(void)
 {
-	int err = stop_measurement_locked();
+	int err = scd4x_factory_reset(scd);
 
-	if (err) {
-		return err;
-	}
-
-	err = sensirion_scd4x_factory_reset(scd);
 	if (err) {
 		LOG_ERR("Factory reset failed: %d", err);
-	} else {
-		LOG_INF("SCD4X factory reset complete");
+		return command_done_locked(err);
 	}
 
-	int start_err = start_measurement_locked();
+	LOG_INF("SCD4X factory reset complete");
 
-	return err ? err : start_err;
+	/* The settings are back to their defaults, write them again */
+	return apply_settings_locked();
 }
 
 int air_quality_monitor_factory_reset(void)
@@ -286,23 +321,17 @@ int air_quality_monitor_factory_reset(void)
 
 static int self_test_locked(void)
 {
-	int err = stop_measurement_locked();
-
-	if (err) {
-		return err;
-	}
-
 	LOG_INF("SCD4X self test started, this takes ~10 seconds...");
-	err = sensirion_scd4x_self_test(scd);
+
+	int err = scd4x_self_test(scd);
+
 	if (err) {
 		LOG_ERR("SCD4X self test FAILED: %d", err);
 	} else {
 		LOG_INF("SCD4X self test PASSED");
 	}
 
-	int start_err = start_measurement_locked();
-
-	return err ? err : start_err;
+	return command_done_locked(err);
 }
 
 int air_quality_monitor_self_test(void)

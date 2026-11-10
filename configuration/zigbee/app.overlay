@@ -8,14 +8,13 @@
 	status = "okay";
 	clock-frequency = <I2C_BITRATE_STANDARD>;
 	
-	scd4x@62 {
+	/* Periodic measurement every 5 s. Altitude, temperature offset and
+	 * automatic calibration are set in Kconfig, see src/Kconfig.scd4x.
+	 */
+	scd40@62 {
 		status = "okay";
-		compatible = "sensirion,scd4x";
+		compatible = "sensirion,scd40";
 		reg = <0x62>;
-		model = "scd40";
-		altitude = <290>;
-		measure-mode = "normal";
-		temperature-offset = <6>;
 	};
 };
 
@@ -70,4 +69,13 @@
     aliases {
 		led-strip = &led_strip;
 	};
+
+	chosen {
+		/* ZBOSS time source, a dedicated timer */
+		ncs,zigbee-timer = &timer2;
+	};
+};
+
+&timer2 {
+	status = "okay";
 };

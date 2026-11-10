@@ -1,0 +1,6 @@
+# This repo as a Zephyr module, so every image of a sysbuild build (the
+# application and MCUboot) finds the zigbee board in boards/.
+name: air-quality-monitor
+build:
+  settings:
+    board_root: .

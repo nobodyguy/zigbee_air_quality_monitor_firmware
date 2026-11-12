@@ -245,11 +245,13 @@ int air_quality_monitor_update_co2(double* co2)
 	if (err) {
 		LOG_ERR("Failed to get sensor co2: %d", err);
 	} else if (measured_co2 == 0.0) {
-		/* SCD40 returns CO2 = 0 before the first optical cycle completes
-		 * after startup. Not an error — just skip the attribute update
-		 * and let the next scheduled measurement pick up a valid value.
+		/* The SCD4x reports CO2 = 0 when it has no valid CO2 value:
+		 * before its first measurement completes, and occasionally
+		 * mid-run with valid temperature and humidity (a disturbed
+		 * measurement, e.g. by supply noise). Skip the attribute update,
+		 * the next measurement brings a valid value.
 		 */
-		LOG_WRN("CO2 reading is 0 ppm, skipping (sensor not ready yet)");
+		LOG_WRN("Invalid CO2 reading (0 ppm), skipping");
 	} else {
 		/* Convert measured value to attribute value, as specified in ZCL */
 		co2_attribute = measured_co2 * ZCL_CO2_MEASUREMENT_MEASURED_VALUE_MULTIPLIER;

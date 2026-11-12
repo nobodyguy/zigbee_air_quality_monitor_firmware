@@ -47,8 +47,9 @@ enum co2_level co2_level_from_ppm(double ppm);
 /**
  * @brief Whether a CO2 reading holds a usable concentration.
  *
- * The SCD4x reports 0 ppm until its first measurement cycle completes, so a
- * successful read of 0 ppm is not a usable value.
+ * The SCD4x reports 0 ppm until its first measurement cycle completes, and
+ * occasionally for a single disturbed measurement, so a successful read of
+ * 0 ppm is not a usable value.
  *
  * @param read_ok  The sensor was read and the attribute updated successfully.
  * @param ppm      CO2 concentration from the reading, ignored if !read_ok.

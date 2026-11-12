@@ -9,11 +9,15 @@ cmake_minimum_required(VERSION 3.20.0)
 
 # The zigbee board in boards/ is found through zephyr/module.yml.
 
-if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/configuration/${BOARD}")
+# BOARD can carry qualifiers: a fresh configure gets "zigbee", a re-run gets
+# the "zigbee/nrf52840" that Zephyr cached. Only the board name selects the
+# configuration directory.
+string(REGEX REPLACE "/.*" "" board_name "${BOARD}")
+if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/configuration/${board_name}")
   message(FATAL_ERROR
           "Board ${BOARD} is not supported.\n"
           "Please make sure board specific configuration files are added to "
-          "${CMAKE_CURRENT_SOURCE_DIR}/configuration/${BOARD}")
+          "${CMAKE_CURRENT_SOURCE_DIR}/configuration/${board_name}")
 endif()
 
 ################################################################################
